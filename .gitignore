@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node / Web
+node_modules/
+apps/web/dist/
+apps/web/.vite/
+
+# Secrets & Local Config (NEVER commit real secrets)
+.env
+.env.local
+*.pem
+*.key
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Artifacts & Sandbox scratch
+tmp/
+artifacts/
+evals/results/
