@@ -83,11 +83,27 @@ test("getBridgeConfig and validateInternalBridgeToken reject missing or placehol
 
     const goodToken = "valid-test-internal-bridge-token-at-least-32ch";
     process.env.CARETAKER_INTERNAL_TOKEN = goodToken;
+    process.env.CARETAKER_API_URL = "http://127.0.0.1:8000///";
     assert.equal(getBridgeConfig().internalToken, goodToken);
+    assert.equal(getBridgeConfig().apiUrl, "http://127.0.0.1:8000");
   } finally {
+    delete process.env.CARETAKER_API_URL;
     if (prev === undefined) delete process.env.CARETAKER_INTERNAL_TOKEN;
     else process.env.CARETAKER_INTERNAL_TOKEN = prev;
   }
+});
+
+test("serve.mjs fails closed when OMEGA_RUN_STORE_URL is missing", () => {
+  const res = spawnSync(process.execPath, [resolve(projectDir, "scripts/serve.mjs")], {
+    cwd: projectDir,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      OMEGA_RUN_STORE_URL: "",
+    },
+  });
+  assert.notEqual(res.status, 0);
+  assert.match(`${res.stderr || ""}`, /OMEGA_RUN_STORE_URL/);
 });
 
 test("serve.mjs fails closed on invalid OMEGA_BEARER_TOKEN and never prints token values", () => {

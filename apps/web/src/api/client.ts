@@ -37,7 +37,7 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
-function sanitizeApiPath(rawPath: string): string {
+export function sanitizeApiPath(rawPath: string): string {
   if (!rawPath.startsWith("/") || rawPath.startsWith("//") || rawPath.includes("://")) {
     throw new ApiClientError("Invalid API path.", "VALIDATION_ERROR", 400);
   }

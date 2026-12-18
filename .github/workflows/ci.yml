@@ -30,16 +30,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install and test Omega runtime
+      - name: Install and test Omega runtime (with LCOV)
         working-directory: apps/omega_runtime
         run: |
           npm ci --ignore-scripts
-          npm test
-      - name: Install and build Web UI
+          node --test --experimental-test-coverage --test-reporter=spec --test-reporter=lcov --test-reporter-destination=stdout --test-reporter-destination=lcov.info test/*.test.mjs
+          sed -i 's|^SF:|SF:apps/omega_runtime/|' lcov.info
+      - name: Install, test, and build Web UI (with LCOV)
         working-directory: apps/web
         run: |
           npm ci --ignore-scripts
+          node --experimental-strip-types --test --experimental-test-coverage --test-reporter=spec --test-reporter=lcov --test-reporter-destination=stdout --test-reporter-destination=lcov.info test/*.test.mjs
+          sed -i 's|^SF:|SF:apps/web/|' lcov.info
           npm run build
+      - name: Upload JS/TS LCOV coverage reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: lcov-reports
+          path: |
+            apps/omega_runtime/lcov.info
+            apps/web/lcov.info
 
   sonarqube-cloud:
     runs-on: ubuntu-latest
@@ -50,6 +60,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Download JS/TS LCOV coverage reports
+        uses: actions/download-artifact@v4
+        with:
+          name: lcov-reports
+          path: apps
       - name: Check SONAR_TOKEN presence
         id: sonar_env
         env:
@@ -67,3 +82,4 @@ jobs:
         with:
           args: >
             -Dsonar.qualitygate.wait=true
+            -Dsonar.javascript.lcov.reportPaths=apps/omega_runtime/lcov.info,apps/web/lcov.info
