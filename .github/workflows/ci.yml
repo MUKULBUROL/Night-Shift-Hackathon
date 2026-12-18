@@ -44,14 +44,24 @@ jobs:
   sonarqube-cloud:
     runs-on: ubuntu-latest
     needs: [backend-checks, omega-and-web-checks]
-    if: ${{ secrets.SONAR_TOKEN != '' }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Check SONAR_TOKEN presence
+        id: sonar_env
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        if: steps.sonar_env.outputs.enabled == 'true'
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
