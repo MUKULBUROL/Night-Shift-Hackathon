@@ -1,6 +1,6 @@
 # Low-Level Design (LLD): Codebase Caretaker
 
-**Status:** Baseline Implementation Specification (`Confirmed` workflow states & contracts; `Proposed Default` numeric parameters explicitly labeled)
+**Status:** Post-M5 Reconciled Specification (M1–M5 Python modules implemented; Omega durable workflow orchestration, `remediation`, `verification`, and `PRPublisher` `PROPOSED` for `M6`–`M8` per [ADR-009](../decisions/ADR-009-omega-execution-ownership.md)–[ADR-014](../decisions/ADR-014-crash-recovery-and-idempotency.md))
 
 ---
 
@@ -17,11 +17,11 @@ Regardless of final backend language ([ADR-002](../decisions/ADR-002-backend-api
 | `analysis` | `AnalyzerAdapter`, `JavaAnalyzerAdapter`, `FindingNormalizer` | `runAnalysis(sandboxId, repoMetadata, profile)` → `NormalizedFinding[]` |
 | `findings` | `Finding`, `FindingOccurrence`, `PriorityScore`, `FindingService` | `upsertAndScoreFindings(scanRunId, normalizedFindings, policy)` |
 | `policy` | `AutonomyPolicy`, `ExclusionRule`, `ChangeBoundary`, `PolicyEvaluator` | `evaluateEligibility(finding, policy)`, `validatePlan(plan, policy)`, `validateDiff(diff, plan, exclusions)` |
-| `agent` | `AgentRun`, `Plan`, `OrchestratorService`, `LLMGateway` | `executeAgentRun(agentRunId)` |
+| `agent` | `AgentRun`, `LLMGateway`, `OmegaWorkflowClient` (`M5` `LLMGateway` implemented; Omega bridge `M6`) | `enrich_findings_with_budget(...)`, `submitWorkflow(agentRunId)` |
 | `sandbox` | `Sandbox`, `SandboxCommand`, `SandboxArtifact`, `SandboxManager` | `provision(limits)`, `exec(sandboxId, allowlistedCmd)`, `readFiles(sandboxId, paths)`, `applyPatch(sandboxId, patch)`, `destroy(sandboxId)` |
-| `verification` | `VerificationRun`, `CheckResult`, `VerificationRunner` | `runVerification(sandboxId, plan, repoBuildMeta)` → `VerificationRun` |
-| `remediation` | `Remediation`, `RemediationPlan`, `Patch`, `Branch` | `planAndPatch(context, policy)` |
-| `pull_request` | `PullRequestRecord`, `PublicationAttempt`, `PRPublisher` | `publishVerifiedRemediation(remediationId)` |
+| `verification` | `VerificationRun`, `CheckResult`, `VerificationRunner` (`M7` planned; currently stub) | `runVerification(sandboxId, plan, repoBuildMeta)` → `VerificationRun` (including `SONAR_QUALITY_GATE`) |
+| `remediation` | `Remediation`, `RemediationPlan`, `TirionWorkerAdapter` (`M7` planned; currently stub) | `planAndPatch(context, policy)` |
+| `pull_request` | `PullRequestRecord`, `PRPublisher` (`M8` planned) | `publishVerifiedRemediation(remediationId)` |
 | `audit` | `AuditEvent`, `UsageRecord`, `AuditService` | `recordEvent(workspaceId, actor, action, target, metadata)` |
 
 ---
@@ -76,25 +76,26 @@ stateDiagram-v2
     CANCELLED --> [*]
 ```
 
-### Crash Recovery & Invariants
-- **Persisted Transition Log:** Every state transition atomically updates `agent_runs.status`, `updated_at`, and appends a step timestamp/summary before dispatching the next step.
-- **Worker Restart:** A lease/heartbeat (`worker_lease_expires_at`) lets a replacement worker reclaim orphaned in-flight jobs. If a sandbox was lost mid-run, the worker cleanly tears down any stale sandbox ID and restarts from `PREPARING` (if idempotent/within attempt cap) or marks `FAILED` with `SANDBOX_LOST`.
+### Crash Recovery & Idempotency Invariants (`PROPOSED` M6 — [ADR-013](../decisions/ADR-013-durable-workflow-state-and-postgresql.md), [ADR-014](../decisions/ADR-014-crash-recovery-and-idempotency.md))
+- **Single Workflow Engine Authority:** Multi-step state progression is owned by **stock `omega serve --run-store-url`** rather than an independent Python state machine. Omega persists `after_superstep` checkpoints directly in PostgreSQL (`omega_studio.*`), while Caretaker correlates `agent_runs` (`omega_thread_id`, `omega_run_id`, `status`, `current_step_label`). *(Note: `scan_runs.status` may also hold `"PARTIAL"` when non-fatal analyzer/enrichment degradation occurs while `agent_runs.status` completes as `COMPLETED`.)*
+- **At-Least-Once In-Flight Replay Semantics:** Because Omega re-runs the superstep that was in flight when `SIGKILL` occurred (and requires `annotations: { idempotent: true }` on resumable tools), each superstep holds at most **one logical side-effect stage**, and every external write (`FindingOccurrence` upsert on `(finding_id, scan_run_id)`, `UsageRecord` on `idempotency_key`, `RemediationPlan`, `PullRequestRecord`) MUST enforce deterministic idempotency keys.
+- **Worker & Sandbox Restart:** On restart, startup reconciliation reaps orphaned Docker containers labeled `caretaker.managed=true`, waits out Omega's runtime lease expiry (~30s, backing off on `409 ConflictError` while `status == "running"`), and calls `omega-client` `runs.continue_run(omega_run_id)` once Omega transitions `running -> interrupted`.
 - **Immutable Terminal States:** `COMPLETED`, `FAILED`, and `CANCELLED` are immutable. Re-running creates a new `agent_run` / `remediation` linked to the prior attempt.
-- **Guaranteed Cleanup:** Transitioning to `COMPLETED`, `FAILED`, `CANCELLED`, or `NEEDS_REVIEW` always enqueues/executes `sandbox.cleanup` synchronously or via high-priority cleanup job.
+- **Guaranteed Cleanup:** Transitioning to `COMPLETED`, `FAILED`, `CANCELLED`, or `NEEDS_REVIEW` always executes `sandbox.destroy` unconditionally (`AT-13`).
 
 ---
 
 ## 3. Event-Driven Job & Idempotency Contracts
 
-| Job / Event Name | Trigger | Idempotency Key | Worker Action |
+| Job / Event Name | Trigger | Idempotency Key | Worker / Omega Action |
 | --- | --- | --- | --- |
-| `repository.scan.requested` | Manual UI/API or Schedule tick | `repo_id + commit_sha + scan_profile` | Creates/reuses non-failed `scan_run`, provisions sandbox, runs analysis pipeline. |
-| `github.pull_request.opened_or_synchronized` | GitHub webhook (`pull_request`) | `github_delivery_id` | Deduplicates delivery, verifies repo is `selected`, enqueues scoped `scan_run` on PR `head.sha`. |
-| `repository.scan.completed` | Analysis completes | `scan_id` | Updates health metrics; if autonomous remediation enabled, enqueues eligible top finding(s). |
-| `remediation.requested` | Policy engine or manual user click | `finding_id + source_commit_sha + policy_version` | Creates `agent_run` + `remediation`, runs Planning → Editing → Verification. |
-| `remediation.verify` | Patch applied in sandbox | `remediation_id + patch_version` | Runs full deterministic `VerificationRunner` pipeline. |
-| `github.pull_request.publish` | Verification passed & policy allows | `remediation_id + patch_hash` | Mints short-lived write token, pushes `caretaker/...` branch, creates PR once. |
-| `sandbox.cleanup` | Terminal transition or TTL expiry | `sandbox_id` | Destroys container/VM, deletes temp credentials, marks `sandbox.destroyed_at`. |
+| `repository.scan.requested` | Manual UI/API or Omega Schedule tick | `repo_id + commit_sha + scan_profile` (plus `Idempotency-Key` planned `M8`) | Creates/reuses non-failed `scan_run`, submits Omega workflow (`idempotency_key`), provisions `--network=none` sandbox, runs analysis pipeline. |
+| `github.pull_request.opened_or_synchronized` | GitHub webhook (`pull_request`) | `github_delivery_id` | Deduplicates delivery in `webhook_deliveries`, verifies repo is `selected`, dispatches ARQ → Omega scan on PR `head.sha`. |
+| `repository.scan.completed` | Analysis completes | `scan_id` | Updates `health_summary`; if autonomous remediation enabled, submits eligible top finding(s) to Omega remediation workflow. |
+| `remediation.requested` | Policy engine or manual user click | `finding_id + source_commit_sha + policy_version` | Creates `agent_run` + `remediation`, runs Omega Planner → Policy Gate → Supervised Tirion Edit → Verification → SonarQube Gate. |
+| `remediation.verify` | Patch applied in sandbox | `remediation_id + patch_hash + attempt_number` | Runs deterministic `VerificationRunner` (`DIFF_POLICY`..`BUILD`) + `SONAR_QUALITY_GATE`. |
+| `github.pull_request.publish` | Verification & SonarQube Gate passed | `remediation_id + patch_hash` | Checks existing `pull_requests` & GitHub `head` PR, mints short-lived write token, pushes `caretaker/...` branch, opens PR once. |
+| `sandbox.cleanup` | Terminal transition, crash recovery, or TTL expiry | `sandbox_id` | Destroys container/VM, deletes temp credentials, marks `sandbox.destroyed_at`. |
 
 ---
 
@@ -118,7 +119,7 @@ $$\text{PriorityScore} = 100 \times (0.30 \cdot I + 0.25 \cdot C + 0.15 \cdot S 
 
 ## 5. Remediation Plan JSON Contract (`remediation_plans.plan_json`)
 
-Every remediation must produce and validate this contract before `EDITING` begins:
+Every remediation must produce and validate this contract (`RemediationPlanContract` in `packages/domain/schemas.py`, `extra="forbid"`) before `EDITING` begins:
 
 ```json
 {
@@ -128,6 +129,7 @@ Every remediation must produce and validate this contract before `EDITING` begin
   "policy_version": 3,
   "risk_tier": "LOW",
   "problem_statement": "SubscriptionService.cancelSubscription() dereferences nullable paymentMethod without guard.",
+  "root_cause_hypothesis": "paymentMethodId is nullable for invoice-only subscriptions, but cancelSubscription() invokes getProviderId() unconditionally.",
   "intended_behavior": "Add explicit null/empty guard throwing DomainValidationException and add unit test covering missing paymentMethod.",
   "allowed_paths": [
     "src/main/java/com/acme/sub/service/SubscriptionService.java",
@@ -135,7 +137,8 @@ Every remediation must produce and validate this contract before `EDITING` begin
   ],
   "prohibited_paths": [
     "src/main/resources/db/migration/**",
-    "pom.xml"
+    "pom.xml",
+    "sonar-project.properties"
   ],
   "edit_steps": [
     "Guard nullable paymentMethod before calling getProviderId().",
@@ -143,6 +146,11 @@ Every remediation must produce and validate this contract before `EDITING` begin
   ],
   "expected_side_effects": "Throws DomainValidationException instead of NullPointerException on invalid input.",
   "required_checks": ["DIFF_POLICY", "SECRET_SCAN", "STATIC_ANALYSIS", "TARGETED_TESTS", "BUILD"],
+  "verification_commands": [
+    "mvn test -Dtest=SubscriptionServiceTest",
+    "mvn test-compile"
+  ],
+  "rollback_considerations": "Single-branch change confined to SubscriptionService and its unit test; revert via git revert or closing the PR.",
   "bounds": {
     "max_changed_files": 2,
     "max_diff_lines": 120,
@@ -170,7 +178,8 @@ Every remediation must produce and validate this contract before `EDITING` begin
 6. **Build / Compile (`BUILD`):** Run full compilation/package check without skipping tests (`mvn test-compile` / `mvn verify`).
 7. **Coverage Delta (`COVERAGE`):** Capture JaCoCo delta if configured; record `UNAVAILABLE` if repository lacks coverage plugin.
 8. **Plan-vs-Diff Drift Check (`PLAN_DRIFT`):** Verify diff matches `intended_behavior` with no extraneous edits.
-9. **Evidence Persistence:** Persist `verification_checks` row with `command_label`, `exit_code`, `duration_ms`, and redacted `output_ref`.
+9. **SonarQube Quality Gate (`SONAR_QUALITY_GATE`, `PROPOSED` M7):** When the target repository has SonarQube configured (`sonar_project_key` / SonarQube Cloud integration), verify branch/PR quality gate status (`get_project_quality_gate_status`) returns `OK`/`PASSED` without altering gate rules ([ADR-012](../decisions/ADR-012-sonarqube-quality-gate-authority.md)). If the customer repository has no SonarQube project configured, record `UNAVAILABLE` honestly (never `PASSED`) and disclose offline verification scope.
+10. **Evidence Persistence:** Persist `verification_checks` row with `command_label`, `exit_code`, `duration_ms`, and redacted `output_ref`.
 
 > **Invariant (`Confirmed`):** Only exit code `0` from the actual deterministic tool marks a check `PASSED`. If required tests cannot run, `verification_run.status` is `INCOMPLETE`, blocking autonomous verified PR publication.
 

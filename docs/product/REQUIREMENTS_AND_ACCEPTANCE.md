@@ -1,6 +1,6 @@
 # Functional Requirements, Non-Functional Requirements, Acceptance Criteria & Edge Cases
 
-**Status:** Baseline Requirements (`FR-01`–`FR-20` confirmed; numeric thresholds labeled `Proposed Default` where not yet benchmarked)
+**Status:** Reconciled Requirements (`FR-01`–`FR-20` baseline + `FR-21`–`FR-24` Post-M5 Night Shift & Durable Execution requirements)
 
 ---
 
@@ -107,6 +107,26 @@
 - **Acceptance Criteria:**
   - *Given* an autonomy policy update or PR publication, *when* completed, *then* an append-oriented `audit_event` with `workspace_id`, `actor_type`, `actor_id`, `action`, `target_type`, `target_id`, and UTC `created_at` is persisted.
 
+### FR-21: Durable Checkpoint Recovery & Pull-the-Plug Idempotency (`Must` — Proposed M6)
+- **Description:** Multi-step Omega agent workflows persist `after_superstep` checkpoints in PostgreSQL so process termination (`SIGKILL`) and restart resume cleanly without repeating finished side effects ([ADR-013](../decisions/ADR-013-durable-workflow-state-and-postgresql.md), [ADR-014](../decisions/ADR-014-crash-recovery-and-idempotency.md)).
+- **Acceptance Criteria:**
+  - *Given* an active workflow killed mid-step after completing analysis and finding persistence, *when* the service restarts, *then* orphaned sandboxes are reaped, the workflow resumes from the latest PostgreSQL checkpoint, finished supersteps do not re-execute, and zero duplicate findings or PRs are created.
+
+### FR-22: Unattended Night-Shift Execution & Morning Report (`Must` — Proposed M10)
+- **Description:** Omega scheduled/durable workers execute continuously unattended (`>= 6 hours`) within workspace quotas, emitting timestamped logs (`runs/night-shift.log`) and a structured Morning Report summarizing completed scans, fixes, failures, and PRs awaiting human approval.
+- **Acceptance Criteria:**
+  - *Given* an active schedule over a `>= 6 hour` unattended window, *when* ticks fire, *then* epoch deduplication prevents duplicate epoch runs, failures are recorded honestly, and a Morning Report is generated without auto-merging any PR.
+
+### FR-23: SonarQube Quality Gate & Issue Integration (`Must` — Proposed M6/M7)
+- **Description:** Caretaker's own repository `main` branch and PRs pass SonarQube Cloud's unweakened Quality Gate, and Omega agents consume SonarQube issues and enforce `SONAR_QUALITY_GATE` prior to PR delivery readiness ([ADR-012](../decisions/ADR-012-sonarqube-quality-gate-authority.md)).
+- **Acceptance Criteria:**
+  - *Given* a failed SonarQube Quality Gate (`ERROR`), *when* evaluated by Verification/Release Gate, *then* delivery readiness is blocked (`VERIFICATION_FAILED` / `NEEDS_REVIEW`) without altering or weakening gate conditions.
+
+### FR-24: Supervised Tirion Bounded Coding Execution (`Must` — Proposed M7)
+- **Description:** Omega supervises headless `tirion --prompt ... --format result-json` inside an isolated workspace container strictly within `RemediationPlan.allowed_paths` and change caps ([ADR-011](../decisions/ADR-011-tirion-supervised-coding-worker.md), [ADR-015](../decisions/ADR-015-sandbox-isolation-for-agent-execution.md)).
+- **Acceptance Criteria:**
+  - *Given* an approved `RemediationPlan`, *when* Tirion completes or times out (`143`), *then* `DIFF_POLICY` validates 100% of touched paths before `--network=none` verification runs; zero Control-Plane secrets are exposed to Tirion.
+
 ---
 
 ## 2. Non-Functional Requirements
@@ -114,7 +134,7 @@
 | Area | Requirement | Measurable Target (`Proposed Default` unless marked `Confirmed`) |
 | --- | --- | --- |
 | **Security** | Least privilege, encrypted secrets, isolated execution, server-side workspace authorization, auditability (`Confirmed`). | 0 cross-workspace reads/writes; 0 host-secret exposures in sandbox tests; 100% webhook HMAC verification. |
-| **Reliability** | Idempotent webhook/job handling, bounded retries, explicit terminal states, crash recovery (`Confirmed`). | 100% duplicate webhook delivery suppression; all worker crashes recoverable from persisted state machine. |
+| **Reliability** | Idempotent webhook/job handling, bounded retries, explicit terminal states, crash recovery, and `>= 6h` unattended stability (`Confirmed` + Night Shift). | 100% duplicate webhook delivery suppression; pull-the-plug `SIGKILL` resume without repeating completed supersteps; `>= 6h` continuous run with readable timestamped logs. |
 | **Performance** | Asynchronous long-running execution; responsive API and dashboard (`Confirmed`). | Control-plane read APIs p95 < 300 ms; job enqueue < 500 ms; UI polls/streams run progress within 5 s. |
 | **Maintainability** | Modular monolith boundaries, explicit schemas, structured logs, versioned APIs (`/api/v1`). | Clean module dependency graph; OpenAPI schema generated/tested in CI. |
 | **Extensibility** | Language & analyzer adapters pluggable without rewriting core orchestrator (`Confirmed`). | Adding a second language adapter requires implementing `AnalyzerAdapter` + sandbox image profile only. |

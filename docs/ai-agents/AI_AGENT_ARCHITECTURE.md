@@ -1,6 +1,6 @@
 # AI & Agent Architecture: Codebase Caretaker
 
-**Status:** Authoritative AI Orchestration & Safety Specification (`Confirmed` hybrid architecture; numeric budgets labeled `Proposed Default`)
+**Status:** Post-M5 Reconciled AI Orchestration & Safety Specification (`LLMGateway` M5 implemented; Omega Runtime, Supervised Tirion Worker, and SonarQube Gate `PROPOSED` in [ADR-009](../decisions/ADR-009-omega-execution-ownership.md)–[ADR-016](../decisions/ADR-016-llm-gateway-and-provider-boundaries.md))
 
 ---
 
@@ -8,10 +8,12 @@
 
 Codebase Caretaker uses a **Hybrid Orchestrator + Specialized Components** architecture that pairs deterministic engineering tools with bounded LLM reasoning:
 
-- **Deterministic Tools Own:** Git checkout, language/build detection, AST/file inventory, static analysis (`Checkstyle`, `SpotBugs`, `PMD`), test execution (`Maven`/`Gradle`), coverage (`JaCoCo`), diff/path validation, secret scanning, priority score calculation, policy gating, and GitHub PR API calls.
-- **LLM Reasoning Owns:** Contextual synthesis of repository architecture/conventions, identifying nuanced reliability/test gaps beyond simple syntax rules, drafting bounded `RemediationPlan` proposals, generating targeted code + test patches, and bounded failure diagnosis during `RECOVERING`.
+- **Deterministic Tools Own:** Git checkout, language/build detection, AST/file inventory, static analysis (`Checkstyle`, `SpotBugs`, `PMD`), test execution (`Maven`/`Gradle`), coverage (`JaCoCo`), diff/path validation (`DIFF_POLICY`), secret scanning, priority score calculation, policy gating (`PolicyEvaluator`), **SonarQube Quality Gate** evaluation (`SONAR_QUALITY_GATE`), and GitHub PR API calls (`PRPublisher`).
+- **Omega Durable Agent Runtime Owns (`PROPOSED` M6):** Multi-step workflow state & `after_superstep` checkpoints in PostgreSQL (`omega_studio.*`), Planner–Solver–Verifier coordination (`defineWorkflow` / `omega serve`), triage handoffs (`requireApproval`), Morning Report generation, and CLI subagent supervision (`SubagentSupervisor` → Control-Plane Tirion sandbox bridge, with zero Docker socket in Omega).
+- **Tirion Coding Worker Owns (`PROPOSED` M7):** Bounded code + unit test generation (`tirion --in-process --ephemeral --shell-sandbox external --access-profile caretaker --prompt-permission-mode fail-on-ask --deny-tool shell --format result-json`) inside an isolated code-gen container strictly constrained to `RemediationPlan.allowed_paths`, `max_diff_lines`, and Control-Plane LLM Proxy scrubbing/budgets.
+- **Control-Plane `LLMGateway` Owns (M5 Implemented):** Provider-neutral, secret-scrubbed, consent-checked, JSON-Schema-validated single-shot inference (such as M5 `DIAGNOSIS` finding enrichment).
 
-**Core Rule (`Confirmed`):** The LLM is a probabilistic reasoning component, **never** the authority for security policy, file permissions, or verification success.
+**Core Rule (`Confirmed`):** Neither `LLMGateway`, Omega agents, nor Tirion are the authority for security policy, file permissions, or verification/quality-gate success.
 
 ---
 
@@ -24,9 +26,10 @@ Codebase Caretaker uses a **Hybrid Orchestrator + Specialized Components** archi
 | Priority score calculation | **Deterministic Formula** | Transparent, reproducible ranking ([LLD §4](../architecture/LLD.md)). |
 | Finding eligibility (`ELIGIBLE` vs `NEEDS_REVIEW`) | **Deterministic Policy Engine** | Enforces `autonomy_policy` risk tiers and confidence thresholds. |
 | Diagnosing subtle logic/exception/test gaps | **Hybrid (Tools + LLM)** | Tools catch structural patterns; LLM understands business/method intent. |
-| Authoring `RemediationPlan` & code diff | **LLM (Schema-Constrained)** | Generates targeted code & unit tests within `allowed_paths`. |
-| Plan & diff compliance validation | **Deterministic Validator** | Verifies schema, `allowed_paths`, `max_diff_lines`, and zero secrets. |
-| Whether tests/build passed | **Deterministic Verification Engine** | Only actual non-zero/zero exit codes count; LLM claims ignored. |
+| Authoring `RemediationPlan` | **Omega Planner → `LLMGateway(task_type="PLAN")` + `PolicyEvaluator`** | Planner invokes Control-Plane `LLMGateway` (reusing `scrubber.py` & `RemediationPlanContract`); `PolicyEvaluator` validates deterministically ([ADR-016](../decisions/ADR-016-llm-gateway-and-provider-boundaries.md)). |
+| Generating bounded code & test edits | **Tirion CLI (`SubagentSupervisor`)** | Supervised headless execution inside isolated workspace container (`tirion --prompt ... --format result-json`). |
+| Plan & diff compliance validation | **Deterministic Validator (`DIFF_POLICY`)** | Verifies schema, `allowed_paths`, `max_diff_lines`, and zero secrets before offline verification. |
+| Whether tests/build/SonarQube passed | **Deterministic `VerificationRunner` + SonarQube** | Only actual `exit_code == 0` and `SONAR_QUALITY_GATE == PASSED` count; LLM/Tirion claims ignored. |
 | Whether to retry (`RECOVERING`) or stop | **Deterministic Orchestrator** | Enforces `max_recovery_retries` and forbids retrying policy/auth errors. |
 | Branch push & PR publication | **Deterministic PR Publisher** | Only executes after `verification_run.status == PASSED`. |
 
@@ -107,16 +110,20 @@ The LLM never executes raw shell commands. All actions pass through the Orchestr
 ## 7. Confidence, Risk Scoring & Human Escalation Rules
 
 ### 7.1 Risk Tiers (`Confirmed` Autonomy Boundaries)
+
 - **`LOW` Risk (Autonomous Eligible):** Localized code quality cleanup (dead private method, duplicate helper inside one class), adding missing unit tests without modifying production behavior, simple null/argument guard with clear test coverage.
 - **`MEDIUM` Risk (Eligible Only If Policy Permits + Verified + Disclosed):** Multi-file refactoring within bounded `max_files_per_pr`, exception-handling normalization across service boundaries. PR explicitly carries a Medium-Risk Disclosure banner.
 - **`HIGH` Risk (Never Auto-Applied in MVP → `NEEDS_REVIEW`):** Database schema/migration changes, auth/security-sensitive code, build file (`pom.xml`/`build.gradle`) changes, public API contract breaking changes, or edits exceeding `max_files_per_pr` / `max_diff_lines`.
 
 ### 7.2 Confidence Calibration Rule
+
 - Present confidence in the UI as calibrated buckets (`HIGH`, `MEDIUM`, `LOW`) rather than misleading precision (e.g., `0.873`) until evaluated against the seeded benchmark dataset ([METRICS_AND_EVALUATION.md](../product/METRICS_AND_EVALUATION.md)).
 - Findings below the policy confidence threshold (`Proposed Default: < 0.70` for `RELIABILITY`) are never queued for autonomous remediation.
 
 ### 7.3 Mandatory Human Escalation (`NEEDS_REVIEW`) Triggers
+
 The Orchestrator **must** stop and transition to `NEEDS_REVIEW` whenever:
+
 1. Finding or plan falls into `HIGH` risk or touches security/auth/migration/dependency files.
 2. Required fix exceeds `max_files_per_pr` or `max_diff_lines`.
 3. Baseline tests already fail on `source_commit_sha` (cannot isolate whether failure is pre-existing or caused by patch).

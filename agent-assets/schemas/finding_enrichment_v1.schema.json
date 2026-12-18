@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FindingEnrichmentOutput",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "category",
+    "explanation",
+    "remediation_hint",
+    "assessed_confidence",
+    "severity_adjustment"
+  ],
+  "properties": {
+    "category": {
+      "type": "string",
+      "enum": ["CODE_QUALITY", "RELIABILITY", "TESTING"]
+    },
+    "explanation": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 1200
+    },
+    "remediation_hint": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 1000
+    },
+    "assessed_confidence": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
+    "severity_adjustment": {
+      "type": "string",
+      "enum": ["KEEP", "RAISE", "LOWER"]
+    },
+    "severity_adjustment_reason": {
+      "type": ["string", "null"],
+      "maxLength": 400
+    },
+    "ambiguity_notes": {
+      "type": ["string", "null"],
+      "maxLength": 500
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # High-Level Design (HLD): Codebase Caretaker
 
-**Status:** Baseline Architecture Specification (`Confirmed` modular monolith & hybrid architecture; stack selections labeled `Proposed Default` or `Open Decision`)
+**Status:** Post-M5 Reconciled Architecture (`Confirmed` modular monolith & hybrid principles; M1–M5 Python baseline implemented; `Omega` + `Tirion` + `SonarQube` target integration `PROPOSED` in [ADR-009](../decisions/ADR-009-omega-execution-ownership.md)–[ADR-016](../decisions/ADR-016-llm-gateway-and-provider-boundaries.md))
 
 ---
 
@@ -15,29 +15,36 @@
 
 ---
 
-## 2. System Context
+## 2. System Context (Target Post-M5 Architecture — `PROPOSED`)
+
+> **Implementation Honesty Note:** Currently (M1–M5 verified), FastAPI + ARQ + PostgreSQL + `DockerSandboxAdapter` + Java analyzers + Python `LLMGateway` are implemented. The **Omega Runtime**, **Supervised Tirion Container**, **SonarQube Cloud MCP/API integration**, `VerificationRunner`, `PRPublisher`, and `apps/web` UI represent the **target post-M5 architecture** (`M6`–`M10`, [POST_M5_ALIGNMENT_AUDIT.md](../implementation/POST_M5_ALIGNMENT_AUDIT.md)).
 
 ```mermaid
 flowchart LR
-    User["Founder / CTO & Eng Lead"] -->|HTTPS| Web["Web Dashboard"]
-    Web -->|REST JSON| API["Caretaker Control Plane API"]
+    User["Founder / CTO & Eng Lead"] -->|HTTPS| Web["Web Dashboard (apps/web)"]
+    Web -->|REST JSON /api/v1| API["Caretaker Control Plane API (FastAPI)"]
     GH["GitHub (Repos, PRs, Webhooks)"] -->|HMAC Webhooks| API
-    API -->|Enqueue Jobs| Queue["Job Queue (Redis)"]
-    Queue -->|Claim Job| Worker["Orchestrator Worker"]
-    Worker -->|Persistent State| DB["PostgreSQL"]
-    Worker -->|Artifacts & Logs| Obj["Private Object Storage"]
-    Worker -->|Reasoning Requests| LLM["LLM Provider Gateway"]
-    Worker -->|Provision & Exec| SBX["Isolated Sandbox Provider"]
-    SBX -->|Short-Lived Token Checkout| GH
-    Worker -->|Branch Push & PR API| GH
+    API -->|Fast Dispatch & Reaper| Queue["Redis + ARQ"]
+    API <-->|Product State & Checkpoints| DB["PostgreSQL 16"]
+    API & Queue -->|omega-client HTTP/SSE + idempotency_key| Omega["Omega Runtime (Node >=22.18, omega serve)"]
+    Omega -->|workflow.checkpointed| DB
+    Omega -->|Read Issues & Gate| Sonar["SonarQube Cloud & MCP"]
+    Omega -->|Single-Shot Enrich / Policy API| LLM["Control-Plane LLMGateway"]
+    Omega -->|Control-Plane Internal Bridge| API
+    API -->|SubagentSupervisor / Tirion Bridge| Tirion["Tirion Coding Container (Control-Plane LLM Proxy)"]
+    API -->|Provision & Offline Verify| SBX["Hardened DockerSandboxAdapter (--network=none)"]
+    SBX -->|Short-Lived Token Checkout via egress-proxy| GH
+    API -->|Branch Push & PR API (after VERIFIED + SONAR PASS)| GH
 ```
 
 ### External Actors & Systems
-- **Founder / CTO & Engineering Lead:** Configure onboarding, autonomy policies, and exclusions; inspect health, findings, and run timelines; review and merge PRs on GitHub.
+- **Founder / CTO & Engineering Lead:** Configure onboarding, autonomy policies, and exclusions; inspect health, findings, run timelines, and Morning Reports; resolve approval interrupts; review and merge PRs on GitHub.
 - **GitHub:** Source repository host, App authorization provider, webhook emitter, and PR review/merge system of record.
-- **LLM Providers:** External reasoning/code-generation APIs accessed solely through the provider-neutral LLM Gateway (never inside the sandbox).
-- **Deterministic Tools:** Language parsers, static analyzers, build tools (`Maven`/`Gradle`), test runners, and secret scanners executing inside the sandbox.
-- **Cloud Infrastructure:** Hosts Control Plane (Web, API, Worker, PostgreSQL, Redis, Object Storage, Secrets Manager) separated by a hard trust boundary from the Execution Plane (Sandbox Provider).
+- **Omega Runtime (`future-agi/omega`):** TypeScript durable agent runtime (`Node >= 22.18.0`, stock `omega serve --run-store-url`) owning multi-step workflows, agent teams, handoffs, `SubagentSupervisor` (via Control-Plane Tirion sandbox bridge), and `after_superstep` checkpoints persisted to PostgreSQL `omega_studio.*` ([ADR-009](../decisions/ADR-009-omega-execution-ownership.md), [ADR-013](../decisions/ADR-013-durable-workflow-state-and-postgresql.md)).
+- **Tirion (`tirioncode/tirion`):** Sonar's coding agent invoked headless (`tirion --prompt ... --format result-json`) by Omega inside an isolated code-gen container strictly within `RemediationPlan.allowed_paths` ([ADR-011](../decisions/ADR-011-tirion-supervised-coding-worker.md)).
+- **SonarQube Cloud:** Authoritative external Quality Gate for Caretaker's own `main` branch and target-repository PR readiness, plus issue discovery via SonarQube MCP Server / REST API ([ADR-012](../decisions/ADR-012-sonarqube-quality-gate-authority.md)).
+- **LLM Providers & `LLMGateway`:** External/local inference APIs accessed via Control-Plane `LLMGateway` (M5 enrichment), Omega provider registry, or Tirion's isolated provider config under `llm_consent_granted` and budget metering ([ADR-016](../decisions/ADR-016-llm-gateway-and-provider-boundaries.md)).
+- **Deterministic Tools:** Offline Java analyzers (`SpotBugs`, `PMD`, `Checkstyle`, `JaCoCo`, `JavaStructuralChecks`), build tools (`Maven`/`Gradle`), test runners, and secret scanners executing inside `--network=none` `DockerSandboxAdapter`.
 
 ---
 
@@ -45,17 +52,19 @@ flowchart LR
 
 | Layer | Responsibilities | Implementation Status |
 | --- | --- | --- |
-| **Web Client** | Onboarding, repository settings, findings, health overview, run timelines, remediation evidence, audit view. | `Proposed Default`: React + TypeScript ([ADR-003](../decisions/ADR-003-frontend-stack-evaluation.md)) |
-| **Application API** | Authentication, workspace RBAC, GitHub App/OAuth callbacks, REST endpoints, HMAC webhook intake. | `Open Decision`: FastAPI vs. Spring Boot ([ADR-002](../decisions/ADR-002-backend-api-stack-evaluation.md)) |
-| **Domain Modules** | Identity, GitHub, Repository, Scan, Analysis, Findings, Policy, Agent, Sandbox, Verification, Remediation, PR, Audit. | `Confirmed`: Modular monolith ([ADR-001](../decisions/ADR-001-modular-monolith-and-async-workers.md)) |
-| **Orchestrator** | Deterministic state machine, job scheduling, bounded retry/recovery, cancellation. | `Confirmed`: Explicit state machine + durable queue ([ADR-004](../decisions/ADR-004-hybrid-deterministic-llm-orchestration.md)) |
-| **Analysis Adapters** | Language/build detection, static analysis, test/coverage discovery, finding normalization. | `Confirmed` direction: Java-first (`SaaS Subscription Management Backend`) |
-| **LLM Gateway** | Provider abstraction, prompt versioning, strict JSON schema validation, token/cost metering. | `Confirmed` architecture; primary provider `Open Decision` ([ADR-007](../decisions/ADR-007-llm-provider-abstraction-and-context.md)) |
-| **Execution Service** | Ephemeral sandbox lifecycle, pinned SHA checkout, resource/network limits, artifact capture, cleanup. | `Confirmed` requirement; sandbox vendor `Open Decision` ([ADR-005](../decisions/ADR-005-ephemeral-sandbox-isolation.md)) |
-| **GitHub Integration** | App installation tokens, repo metadata, webhook verification & dedupe, branch push, PR creation. | `Confirmed`: GitHub App ([ADR-008](../decisions/ADR-008-github-app-least-privilege-and-pr-delivery.md)) |
-| **Persistence** | Workspace-scoped relational state, run state machine, findings, audit events, usage records. | `Confirmed` direction: PostgreSQL ([ADR-006](../decisions/ADR-006-postgresql-and-workspace-tenancy.md)) |
-| **Queue / Cache** | Async job dispatch, delivery deduplication, short-lived coordination locks. | `Proposed Default`: Redis-backed queue |
-| **Object Storage** | Redacted verification logs, test/coverage reports, bounded patch bundles with TTL lifecycle. | `Proposed Default`: Private S3-compatible object storage |
+| **Web Client** | Onboarding, repository settings, findings, health overview, run timelines, remediation evidence, audit view. | `M9 Planned` (`package.json` only): React + TypeScript ([ADR-003](../decisions/ADR-003-frontend-stack-evaluation.md)) |
+| **Application API** | Authentication, workspace RBAC, GitHub App/OAuth callbacks, REST endpoints, HMAC webhook intake. | `M1–M5 Implemented`: Python 3.12 + FastAPI ([ADR-002](../decisions/ADR-002-backend-api-stack-evaluation.md)) |
+| **Domain Modules** | Identity, GitHub, Repository, Scan, Analysis, Findings, Policy, Agent Facade, Sandbox, Verification, Remediation, PR, Audit. | `M1–M5 Core Implemented`; `remediation`/`verification`/`PRPublisher` planned (`M7`–`M8`) |
+| **Omega Agent Runtime** | Durable multi-step workflows, `after_superstep` checkpoints, agent teams, handoffs, nightly epoch scheduling, CLI supervision. | `PROPOSED (M6)`: TypeScript Omega Runtime (`Node >= 22.18`) + `omega-client` ([ADR-009](../decisions/ADR-009-omega-execution-ownership.md)) |
+| **ARQ Background Queue** | Webhook buffering, Omega job submission, orphaned sandbox container reaping (`reap_orphaned_sandboxes_job`). | `M1–M5 Implemented`; scoped to dispatch/reaping in [ADR-010](../decisions/ADR-010-arq-and-omega-boundaries.md) |
+| **Analysis Adapters** | Language/build detection, offline static analysis (SpotBugs/PMD/Checkstyle/JaCoCo/structural), finding normalization. | `M4–M5 Implemented`: Java-first (`saas-subscription-billing-backend`) |
+| **LLM Gateway** | Provider abstraction, prompt versioning, strict JSON schema validation, secret scrubbing, token/cost metering. | `M5 Implemented` (`GeminiLLMGateway` / `MockLLMGateway`); aligned with Omega/Tirion in [ADR-016](../decisions/ADR-016-llm-gateway-and-provider-boundaries.md) |
+| **Coding Worker (Tirion)** | Headless bounded code generation (`tirion --prompt ... --format result-json`) supervised by Omega inside isolated container. | `PROPOSED (M7)`: [ADR-011](../decisions/ADR-011-tirion-supervised-coding-worker.md), [ADR-015](../decisions/ADR-015-sandbox-isolation-for-agent-execution.md) |
+| **Quality Gate (SonarQube)** | Authoritative external Quality Gate (`SONAR_QUALITY_GATE`) on `main` and target PRs + issue feed via SonarQube MCP/API. | `PROPOSED (M6–M7)`: [ADR-012](../decisions/ADR-012-sonarqube-quality-gate-authority.md) |
+| **Execution Service** | Ephemeral Docker sandbox lifecycle, pinned SHA checkout (`egress-proxy`), resource/network limits, artifact capture, cleanup. | `M4–M5 Implemented`: `DockerSandboxAdapter` ([ADR-005](../decisions/ADR-005-ephemeral-sandbox-isolation.md), [ADR-015](../decisions/ADR-015-sandbox-isolation-for-agent-execution.md)) |
+| **GitHub Integration** | App installation tokens, repo metadata, webhook verification & dedupe; branch push & PR creation (`M8`). | `M3 Implemented` (auth/webhooks); `PRPublisher` planned (`M8`) ([ADR-008](../decisions/ADR-008-github-app-least-privilege-and-pr-delivery.md)) |
+| **Persistence** | Workspace-scoped product truth (`ScanRun`, `Finding`, `AgentRun`, `AuditEvent`) + persisted Omega checkpoints (`M6`). | `M1–M5 Implemented`: PostgreSQL 16 (`0001_initial_schema.py`) ([ADR-006](../decisions/ADR-006-postgresql-and-workspace-tenancy.md), [ADR-013](../decisions/ADR-013-durable-workflow-state-and-postgresql.md)) |
+| **Object Storage** | Redacted verification logs, test/coverage reports, bounded patch bundles with TTL lifecycle. | `M5 Config Ready` (`local` mode); `ArtifactStore` implementation planned (`M7`) |
 
 ---
 
@@ -71,8 +80,12 @@ Strict enforcement of these boundaries prevents security leaks and spaghetti orc
 | **Scan Manager** | Scan lifecycle, trigger metadata, pinned `commit_sha`, scan summary/metrics. | LLM prompt internals or direct sandbox VM APIs. |
 | **Analysis Engine** | Deterministic tool adapters (`AnalyzerAdapter`) and normalized finding emission. | GitHub PR publication or policy eligibility overrides. |
 | **Finding & Policy Engine** | Deduplication, transparent scoring, `autonomy_policy` evaluation, exclusion enforcement. | Executing shell commands or calling LLMs directly. |
-| **Agent Orchestrator** | State machine transitions, budget enforcement, retry limits, component coordination. | Direct host filesystem/shell access or bypassing Policy Engine. |
-| **Sandbox Manager** | Provisioning isolated sandboxes, executing allowlisted commands, collecting redacted artifacts, guaranteed cleanup. | Workspace authorization decisions or long-lived secret storage. |
+| **Agent Orchestrator Facade (`packages/agent_orchestrator`)** | Control-Plane `LLMGateway` (consent, redaction, budgets), `OmegaWorkflowClient` bridge (`omega-client`), correlation mapping. | Maintaining a competing Python workflow state machine or direct host shell access. |
+| **Omega Agent Runtime (`omega-runtime/`)** | Durable multi-step workflow progression (`omega serve`), `after_superstep` checkpoints in `omega_studio.*`, agent handoffs, `SubagentSupervisor` coordination. | Workspace RBAC, policy override decisions, Docker socket access (`/var/run/docker.sock`), GitHub `.pem` access, or running untrusted `mvn test` on host. |
+| **Tirion Worker (`TirionSBX`)** | Bounded headless code editing (`tirion --prompt`) strictly inside `allowed_paths` for an approved `RemediationPlan`. | Direct host access, GitHub write tokens, widening `allowed_paths`, or declaring verification passed. |
+| **SonarQube Authority** | External Quality Gate (`SONAR_QUALITY_GATE`) evaluation on `main` & target PRs + SonarQube issue query results. | Overriding deterministic `DIFF_POLICY` / `SECRET_SCAN` failures or relaxing gate thresholds. |
+| **Sandbox Manager (`DockerSandboxAdapter`)** | Provisioning isolated Docker sandboxes, executing allowlisted offline commands, collecting redacted artifacts, guaranteed cleanup. | Workspace authorization decisions or long-lived secret storage. |
+| **ARQ Worker (`apps/worker`)** | Fast intake job dispatch into Omega, orphaned container reaping (`reap_orphaned_sandboxes_job`), lightweight infra tasks. | Competing multi-step workflow state machine or synchronous host execution of repo code. |
 | **Remediation Engine** | Bounded patch planning & constrained diff generation within `allowed_paths`. | Publishing directly to GitHub or expanding its own file scope. |
 | **Verification Engine** | Executing diff checks, secret scans, linters, tests, builds; capturing raw exit codes & artifacts. | Declaring verification passed based on LLM claims. |
 | **PR Publisher** | Creating feature branches (`caretaker/...`), pushing verified commits, opening PRs with evidence. | Writing to `default_branch` or merging PRs. |

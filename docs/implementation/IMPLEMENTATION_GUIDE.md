@@ -10,14 +10,14 @@ Before proposing or writing any application code, a coding agent must:
 1. Read [docs/README.md](../README.md) for the **Authority Hierarchy** and **Status Classification Legend** (`Confirmed` vs. `Proposed Default` vs. `Open Decision`).
 2. Read [PRD.md](../product/PRD.md) to lock in MVP scope, non-goals, and confirmed discovery decisions.
 3. Read [SECURITY.md](../security/SECURITY.md) and [DATA_FLOW_AND_TRUST_BOUNDARIES.md](../architecture/DATA_FLOW_AND_TRUST_BOUNDARIES.md) so no design weakens isolation, tenancy, or GitHub permissions.
-4. Read [HLD.md](../architecture/HLD.md), [LLD.md](../architecture/LLD.md), [DATABASE_SCHEMA.md](../database/DATABASE_SCHEMA.md), [API_SPECIFICATION.md](../api/API_SPECIFICATION.md), and [AI_AGENT_ARCHITECTURE.md](../ai-agents/AI_AGENT_ARCHITECTURE.md) for the module you are touching.
-5. Check [OPEN_DECISIONS.md](../decisions/OPEN_DECISIONS.md) and `docs/decisions/ADR-*.md` before choosing frameworks, libraries, or numeric thresholds.
+4. Read [HLD.md](../architecture/HLD.md), [LLD.md](../architecture/LLD.md), [DATABASE_SCHEMA.md](../database/DATABASE_SCHEMA.md), [API_SPECIFICATION.md](../api/API_SPECIFICATION.md), [AI_AGENT_ARCHITECTURE.md](../ai-agents/AI_AGENT_ARCHITECTURE.md), and [POST_M5_ALIGNMENT_AUDIT.md](POST_M5_ALIGNMENT_AUDIT.md) for the module you are touching.
+5. Check [OPEN_DECISIONS.md](../decisions/OPEN_DECISIONS.md) and `docs/decisions/ADR-*.md` (`ADR-001`–`008` Accepted; `ADR-009`–`016` `PROPOSED`) before choosing frameworks, libraries, or numeric thresholds.
 
 ### Non-Negotiable Rules for Coding Agents
 - **Never override Confirmed Decisions:** Do not add auto-merge, direct default-branch commits, broad org-wide GitHub scopes, or in-process execution of customer code.
-- **Never silently lock Open Decisions:** If an `Open Decision` (`OD-01`–`OD-13`) blocks your task, present the options from the ADR/Open Decisions doc and ask for confirmation or explicitly record an ADR update once approved.
+- **Never silently lock Open Decisions:** If an `Open Decision` (`OD-01`–`OD-17`) or `PROPOSED` ADR (`ADR-009`–`ADR-016`) blocks your task, obtain explicit approval and mark the ADR `Accepted` before implementation.
 - **Never fabricate verification:** Only report tests, builds, or checks as passing if you executed them and observed `exit_code = 0`.
-- **Keep MVP scope disciplined:** Do not build Phase-2/Phase-3 features (multi-language Python/TS adapters, CVE scanner, auto-merge, Kubernetes/Kafka) during MVP milestones.
+- **Use Tirion & respect SonarQube gates:** Build new milestones with Tirion as primary coding tool, keep `SONAR_QUALITY_GATE` unweakened, and keep MVP scope disciplined.
 
 ---
 
@@ -31,36 +31,36 @@ When writing code, enforce these hard structural rules:
 
 ---
 
-## 3. Milestone Execution Plan (M0–M7)
+## 3. Revised Post-M5 Milestone Execution Plan (M1–M10)
 
-Implement incrementally so the repository remains runnable and testable at the end of every milestone:
+> **Milestone Reconciliation Note:** Phase 0 originally sketched `M0`–`M7`; actual implementation executed `M1`–`M5` (Foundation, Auth/GitHub, Recon, Sandbox, Analysis/Prioritization). To eliminate ambiguity, **M1–M5** record the verified baseline and **M6–M10** define the approved migration path integrating Omega, Tirion, SonarQube, Remediation, Verification, PR Delivery, Web UI, and Night Shift verification:
 
 | Milestone | Scope | Exit & Validation Gate |
 | --- | --- | --- |
-| **M0 — Foundation** | Lock `OD-01`/`OD-02`/`OD-05`; repo skeleton, CI, DB migrations, auth/workspace RBAC, structured logging, `.env.example`. | App boots; DB migrations apply; `AT-01` workspace auth skeleton tests pass; CI lint/unit green. |
-| **M1 — GitHub Integration** | GitHub App manifest validation (`OD-07`), installation callback, selected-repo persistence, HMAC webhook endpoint + delivery dedupe. | Selected repo registered; `AT-02` (forged webhook) and `AT-03` (duplicate delivery) pass. |
-| **M2 — Baseline Scan** | Sandbox provider (`OD-03`), pinned SHA checkout, Java analyzer POC (`OD-06`), finding normalization & scoring. | `AT-04`, `AT-05`, `AT-06`, `AT-13` pass on seeded demo repo; baseline findings persisted. |
-| **M3 — Dashboard** | Guided onboarding wizard, repo health overview, findings list/detail, exclusion UI, run timeline (all UI states). | All UI states (`Loading/Empty/Error/Partial/Success`) implemented; keyboard/accessibility review passed. |
-| **M4 — Agent Workflow** | LLM provider (`OD-04`), `LLMGateway`, `RemediationPlan` schema validation, `RECOVERING` state transitions, constrained patcher. | Eligible seeded issue planned & patched in sandbox; `AT-07` exclusion enforcement passes. |
-| **M5 — Verification** | Diff policy, secret scan, static checks, Maven/Gradle tests, build check, bounded recovery (`<= 2`). | `AT-09`, `AT-10`, `AT-12` pass; failing tests never marked `PASSED`. |
-| **M6 — PR Publication** | Short-lived write token, `caretaker/*` branch push, PR body with evidence, `audit_events`, PR webhook state sync. | `AT-08` default-branch block and `AT-11` evidence PR creation pass. |
-| **M7 — Hardening & Demo** | Calibrate `OD-08`/`OD-09` limits, full security suite (`AT-01`–`AT-13`), eval benchmark, intentional failure demo path. | Complete end-to-end demo repeatable on SaaS Subscription Management Backend; 0 critical security failures. |
+| **M1–M5 — Verified Baseline** | FastAPI, Alembic (`0001_initial_schema`), RBAC, GitHub App/webhooks, Java recon, hardened Docker sandbox, SpotBugs/PMD/Checkstyle/JaCoCo, `LLMGateway`, priority scoring, scan APIs. | **VERIFIED (2026-12-18):** `ruff` clean, `mypy` 66 files clean, `69/69` pytest passing (live Postgres + live offline Docker scan), 0 orphaned containers. |
+| **M6 — Governance, Omega Runtime & Crash Recovery** | Approve `ADR-009`–`016`; add `LICENSE`; upgrade Node `>= 22.18.0`; connect SonarQube Cloud on `main`; add `apps/omega_runtime` (stock `omega serve --run-store-url` + `omega-client`), Alembic `0002` (`omega_thread_id`/`omega_run_id`, `FindingOccurrence` & `UsageRecord` uniqueness), M5 idempotency fixes, and `AT-14`/`AT-17`. | `main` passes SonarQube Quality Gate; Omega scan workflow runs end-to-end and passes automated pull-the-plug `SIGKILL` resume test (`AT-14`) with 0 duplicate findings. |
+| **M7 — Supervised Tirion Remediation & SonarQube Verification** | Build `caretaker-sandbox-tirion` (`OD-14`, telemetry disabled), `packages/remediation` (`PolicyEvaluator`, `RemediationPlan`, Omega Planner–Solver–Verifier workflow supervising `tirion --prompt`), `packages/verification` (`DIFF_POLICY`..`BUILD` + `SONAR_QUALITY_GATE`), and `AT-07`/`AT-09`/`AT-10`/`AT-12`/`AT-15`/`AT-16`. | Eligible seeded issue in `saas-subscription-billing-backend` planned, patched by Tirion in isolated container, verified offline + SonarQube gated; out-of-scope/failing gate cases stop safely. |
+| **M8 — GitHub PR Delivery & Missing Product APIs** | Implement `PRPublisher` (`caretaker/*` branch, evidence PR body, `AT-08`/`AT-11`), `pull_request` webhook sync, `GET/PATCH /findings/{id}`, `POST /findings/{id}/remediations`, `GET /remediations/{id}`, `POST /agent-runs/{id}/cancel`, `POST /agent-runs/{id}/approve`, and HTTP `Idempotency-Key`. | Verified Tirion fix opens evidence-backed PR on sample repo; default-branch push blocked (`AT-08`); merge webhook marks finding `FIXED`. |
+| **M9 — Web Dashboard (`apps/web`)** | Build React + Vite + TypeScript dashboard: 4-step Onboarding Wizard, Health Overview, Findings & Triage, Live Omega Run Timeline + HITL Approval, Remediation/PR Evidence, Audit Trail. | All UI states (`Loading/Empty/Error/Partial/Success`) implemented; `web-design-guidelines` accessibility audit passed. |
+| **M10 — Night Shift 6-Hour Soak, Evals & Hackathon Demo** | Wire ARQ epoch-deduplicated scheduler (`OD-18`) for `RepositorySettings.scan_schedule_cron` dispatching via `omega-client`, `runs/night-shift.log`, Morning Report emitter; calibrate `OD-08`/`OD-09` on `evals/`; execute `>= 6h` unattended run (`AT-18`), pull-the-plug verification, and `<= 3 min` demo video. | `>= 6h` unattended run log verified; pull-the-plug demo repeatable; public repo, `LICENSE`, `README`, SonarQube Cloud link, and feedback form ready. |
 
 ---
 
 ## 4. Antigravity Agent Skills Status & Integration Contract
 
-> **Verified Repository State (Phase 0 Complete):** All five project-specific skills are now authored and tracked under `.agents/skills/<skill-name>/SKILL.md` (indexed in [MANIFEST.md](../../.agents/skills/MANIFEST.md)).
+> **Verified Repository State (Post-M5 Audit):** Seven project-specific skills are authored and tracked under `.agents/skills/<skill-name>/SKILL.md` (indexed in [MANIFEST.md](../../.agents/skills/MANIFEST.md)), updated for Omega, Tirion, and SonarQube alignment.
 
-### 4.1 Five Project-Specific Skills (Installed in `.agents/skills/`)
+### 4.1 Seven Project-Specific Skills (Installed in `.agents/skills/`)
 
 | Skill Name | Location | Purpose & Guardrails |
 | --- | --- | --- |
-| `repository-onboarding` | [SKILL.md](../../.agents/skills/repository-onboarding/SKILL.md) | Read-only repo reconnaissance: detect Java/Maven/Gradle build, entry points, tests, CI, exclusions; produce `RepoProfile` without modifying files. |
-| `remediation-policy` | [SKILL.md](../../.agents/skills/remediation-policy/SKILL.md) | Classify candidate fixes by impact, reversibility, confidence, and surface; enforce risk tiers, `allowed_paths`, `exclusion_rules`, and `NEEDS_REVIEW` escalation. |
-| `sandbox-execution` | [SKILL.md](../../.agents/skills/sandbox-execution/SKILL.md) | Execute analysis and patching only inside isolated sandboxes with CPU/RAM/disk/time/network limits and zero host secrets; capture logs/exit codes. |
-| `fix-verification` | [SKILL.md](../../.agents/skills/fix-verification/SKILL.md) | Run `DIFF_POLICY`, `SECRET_SCAN`, static checks, targeted/suite tests, and build; require real exit-code evidence and report skipped checks honestly. |
-| `github-pr-delivery` | [SKILL.md](../../.agents/skills/github-pr-delivery/SKILL.md) | Push `caretaker/*` branch and open evidence-backed PR only after policy + verification gates pass; never push to `default_branch` or auto-merge. |
+| `repository-onboarding` | [SKILL.md](../../.agents/skills/repository-onboarding/SKILL.md) | Read-only repo reconnaissance: detect Java/Maven/Gradle build, SonarQube & Omega configs, entry points, tests, CI, exclusions; produce `RepoProfile` without modifying files. |
+| `remediation-policy` | [SKILL.md](../../.agents/skills/remediation-policy/SKILL.md) | Enforce deterministic boundaries between Omega Planner, Tirion execution, human approval (`NEEDS_REVIEW`), `allowed_paths`, and `exclusion_rules`. |
+| `sandbox-execution` | [SKILL.md](../../.agents/skills/sandbox-execution/SKILL.md) | Execute untrusted builds/analyzers in `--network=none` Docker sandboxes and isolate Omega-supervised Tirion tasks in LLM-egress-only containers with zero host/DB/GitHub secrets. |
+| `fix-verification` | [SKILL.md](../../.agents/skills/fix-verification/SKILL.md) | Run `DIFF_POLICY`, `SECRET_SCAN`, static checks, targeted/suite tests, build, and authoritative `SONAR_QUALITY_GATE`; require real exit-code/gate evidence. |
+| `github-pr-delivery` | [SKILL.md](../../.agents/skills/github-pr-delivery/SKILL.md) | Push `caretaker/*` branch and open evidence-backed PR only after policy + local verification + `SONAR_QUALITY_GATE` pass; never push to `default_branch` or auto-merge. |
+| `omega-durable-workflows` | [SKILL.md](../../.agents/skills/omega-durable-workflows/SKILL.md) | Design crash-safe Omega workflows with `after_superstep` PostgreSQL checkpoints, idempotency keys, epoch scheduling, `requireApproval` handoffs, and pull-the-plug recovery. |
+| `sonarqube-quality-gate` | [SKILL.md](../../.agents/skills/sonarqube-quality-gate/SKILL.md) | Connect SonarQube Cloud & MCP Server, consume project issues, and enforce unweakened `main` and PR Quality Gates. |
 
 ### 4.2 External Skills Status
 - **Verified Present in User Environment:** `web-design-guidelines` was verified on disk at user-level global skills (`C:\Users\mukul\.agents\skills\web-design-guidelines\SKILL.md`) and can be used for UI accessibility/quality review during Milestone M3.

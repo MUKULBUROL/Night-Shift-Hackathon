@@ -1,6 +1,6 @@
 # Security, Privacy, and Safety Architecture
 
-**Status:** Authoritative Security Specification (`Confirmed` security invariants + implementation controls)
+**Status:** Post-M5 Reconciled Security Specification (`Confirmed` security invariants + M1–M5 implemented controls + `PROPOSED` Omega/Tirion/SonarQube boundary controls)
 
 ---
 
@@ -28,6 +28,8 @@
 | **SSRF & Internal Network Probing** | Malicious repo test or crafted URL probes `169.254.169.254` or internal VPC services. | Sandbox egress firewall blocks RFC1918, loopback, link-local (`169.254.0.0/16`), and cloud metadata IPs; API validates outbound GitHub URLs against official allowlist. | Network flow logs / egress drop alerts. |
 | **Resource Exhaustion / Cost Abuse** | Huge repo, fork bomb, or infinite agent loop drains CPU/LLM budget. | Sandbox PID/CPU/RAM/disk/wall-clock cgroups; per-run LLM token & tool-call caps; max 2 recovery retries; workspace concurrency quotas. | `BUDGET_EXCEEDED` auto-halts run; cost spike pager alert. |
 | **Sensitive Output Leakage** | Generated PR or artifact log exposes `.env` secrets or proprietary source dumps. | Deterministic regex + entropy secret scanner on diffs and logs before storage/PR creation; redacted log storage; minimal retention TTL. | Blocked PRs emit `audit_event` (`SECRET_DETECTED`). |
+| **Tirion / Coding-Agent Escape or Secret Leak (`PROPOSED`)** | Headless `tirion` worker reads host `.env`, `.pem`, or exfiltrates code via telemetry/network. | Isolate Tirion inside dedicated non-root Docker container (`--shell-sandbox external`, `--deny-tool shell`, `--tmpfs /home/sandbox`, `inheritEnv: false`), route model requests via Control-Plane LLM Proxy (raw upstream keys stay out of container), disable Tirion telemetry/trace uploads, enforce Caretaker-controlled `Edit(<allowed_paths>)` permissions, and validate post-edit `DIFF_POLICY`. | Runaway edits outside `allowed_paths` rejected fail-closed (`permission_fail` / `POLICY_BLOCKED`). |
+| **Quality-Gate Bypass (`PROPOSED`)** | Agent weakens `sonar-project.properties` / Quality Gate or ignores failing checks. | Treat SonarQube Quality Gate (`SONAR_QUALITY_GATE`) as non-overridable deterministic check; block `sonar-project.properties` edits via `prohibited_paths` / `exclusion_rules`. | Failed gate blocks PR promotion (`VERIFICATION_FAILED`). |
 
 ---
 
@@ -47,9 +49,10 @@ Request the minimum scopes required for MVP workflows; **exact GitHub App manife
 
 ## 4. Credential and Secret Management
 
-1. **Secrets Manager Only:** Store the GitHub App Private Key (`.pem`), Webhook Secret, LLM Provider API Keys, DB credentials, and session signing keys in an encrypted cloud Secrets Manager (e.g., AWS Secrets Manager / GCP Secret Manager / Vault)—never in Git, `.env` committed files, or PostgreSQL plaintext columns.
+1. **Secrets Manager Only:** Store the GitHub App Private Key (`.pem`), Webhook Secret, LLM Provider API Keys, `SONAR_TOKEN`, Omega server bearer token, DB credentials, and session signing keys in an encrypted cloud Secrets Manager (or local `.env` outside git)—never in Git or PostgreSQL plaintext columns.
 2. **Short-Lived Installation Tokens:** Mint GitHub installation tokens on demand scoped exclusively to the single `github_repo_id` being processed (`permissions: {contents: "read"}` for analysis; `{contents: "write", pull_requests: "write"}` only in `PR Publisher`).
-3. **Zero Sandbox Exposure:** Do not pass LLM API keys, Secrets Manager credentials, or GitHub App private keys into sandbox containers. For git checkout, perform shallow fetch inside a pre-build init phase using a temporary git credential helper and delete/unset credentials before running untrusted `mvn`/`gradle` commands.
+3. **Zero Sandbox Exposure:** Do not pass raw upstream LLM API keys, Secrets Manager credentials, `SONAR_TOKEN`, `OMEGA_BEARER_TOKEN`, `CARETAKER_INTERNAL_TOKEN`, DB URLs, or GitHub App private keys into sandbox containers. For git checkout, perform shallow fetch inside a pre-build init phase using `GIT_ASKPASS` `/tmp/.askpass` and delete credentials before running untrusted `mvn`/`gradle` commands. For Tirion code-gen containers ([ADR-015](../decisions/ADR-015-sandbox-isolation-for-agent-execution.md)), point `openai_compatible` `base_url` at the Control-Plane LLM Proxy with an ephemeral proxy token—never raw upstream provider keys or GitHub/DB/SonarQube credentials.
+4. **No Docker Socket in Omega Runtime:** Never mount `/var/run/docker.sock` into `apps/omega_runtime` or sandbox containers; only Control Plane `DockerSandboxAdapter` provisions containers.
 4. **Log & Diff Redaction:** Apply deterministic secret redaction (tokens, `ghs_`, `sk-`, AWS keys, PEM headers, `Authorization:` headers, password patterns) before writing logs to Object Storage, PostgreSQL, or PR descriptions.
 
 ---

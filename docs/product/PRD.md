@@ -1,7 +1,7 @@
 # Product Requirements Document (PRD): Codebase Caretaker
 
-**Version:** 2.0  
-**Status:** Baseline Specification for MVP Implementation  
+**Version:** 2.1  
+**Status:** Reconciled Product Specification (M1–M5 Baseline + Night Shift Hackathon Constraints)  
 **Primary Audience:** Product Owner, Engineering Team, Security Architect, Coding Agents, Hackathon Judges
 
 ---
@@ -111,13 +111,20 @@ These hypotheses are **not** proven facts and must be validated during customer 
 
 ## 7. Demonstration & Hackathon Acceptance Scenario
 
-To prove end-to-end product value without hand-waving, the MVP targets a repeatable demonstration on a seeded **SaaS Subscription Management Backend** (`Java + Spring Boot + PostgreSQL`) containing realistic, non-trivial issues:
+To prove end-to-end product value without hand-waving—and satisfy the **WeMakeDevs Night Shift Hackathon** constraints (reviewed 2026-12-18)—the MVP targets a repeatable demonstration on a seeded **SaaS Subscription Management Backend** (`Java + Spring Boot + PostgreSQL`) containing realistic, non-trivial issues:
 
 1. **Onboarding:** Connect the demo repository via the GitHub App, confirm selected-repo access, configure autonomy limits and exclusions.
-2. **Baseline Scan:** Run baseline scan at pinned `commit_sha` inside an isolated sandbox; view ranked findings across code quality, reliability, and testing.
-3. **Eligible Remediation:** Select (or let policy select) an eligible issue; inspect the bounded remediation plan, watch live run timeline, observe generated code fix + tests, inspect raw deterministic build/test/static check logs.
-4. **PR Delivery & Health Delta:** View the opened GitHub Pull Request with rationale, evidence, limitations, and before/after repository health comparison.
-5. **Safe Failure Path:** Trigger an intentionally failing or policy-blocked case (e.g., failing test after bounded recovery or protected-path violation) to demonstrate safe stopping (`NEEDS_REVIEW` / `FAILED`), honest reporting, zero default-branch writes, and complete sandbox cleanup.
+2. **Baseline Scan:** Run baseline scan at pinned `commit_sha` inside an isolated sandbox; view ranked findings across code quality, reliability, and testing, supplemented by SonarQube Cloud issues where connected.
+3. **Omega + Tirion Remediation:** Omega agents plan an eligible fix, enforce `PolicyEvaluator` bounds, and delegate bounded code editing to **Tirion** (`tirion --prompt`) inside an isolated workspace; inspect raw deterministic build/test/static check logs and **SonarQube Quality Gate** evaluation.
+4. **PR Delivery & Health Delta:** View the opened GitHub Pull Request with rationale, evidence, limitations, and before/after repository health comparison (zero auto-merge).
+5. **Safe Failure Path:** Trigger an intentionally failing or policy-blocked case (e.g., failing test after bounded recovery, SonarQube gate failure, or protected-path violation) to demonstrate safe stopping (`NEEDS_REVIEW` / `FAILED`), honest reporting, zero default-branch writes, and complete sandbox cleanup.
+6. **Pull-the-Plug Crash Recovery & 6-Hour Unattended Night Shift:** Interrupt an active Omega workflow mid-run (`SIGKILL`), restart services, and demonstrate resumption from saved PostgreSQL checkpoints without repeating finished steps; run unattended for `>= 6 hours` producing timestamped `runs/night-shift.log` and a structured **Morning Report**.
+
+### 7.1 External Hackathon Mandates (Night Shift)
+- **Built with Tirion:** Tirion is the primary coding tool used to build and evolve the project (other tools disclosed in `README.md`), and acts as the Omega-supervised bounded coding worker at runtime ([ADR-011](../decisions/ADR-011-tirion-supervised-coding-worker.md)).
+- **Agents Run on Omega:** All long-running agent workflows execute on Omega (`future-agi/omega`, [ADR-009](../decisions/ADR-009-omega-execution-ownership.md)).
+- **SonarQube Quality Gate:** Public GitHub repository connected to SonarQube Cloud with `main` passing an unweakened Quality Gate, and target PR delivery gated on SonarQube verification ([ADR-012](../decisions/ADR-012-sonarqube-quality-gate-authority.md)).
+- **Open-Source Public Readiness:** Public repository with an OSI-approved `LICENSE`, accurate `README.md`, zero committed secrets, `>= 6h` run log, and `<= 3 min` demo video.
 
 ---
 

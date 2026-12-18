@@ -48,11 +48,9 @@ Full evaluation, trade-offs, and practical defaults are tracked in [OPEN_DECISIO
 
 ---
 
-## 5. Verified Repository & Skills Limitations
+## 5. Historical Phase 0 Baseline Note (Superseded by M1–M5 Implementation & Post-M5 Audit)
 
-1. **No Application Source Code Exists Yet:** The `Night-shift-hacka` repository previously contained zero files (not even `.git`); per task scope, only documentation was created.
-2. **Project-Specific Skills Not Yet Installed:** Verified on disk that `.agents/skills/` does **not** exist in this workspace, and none of the five project-specific skills (`repository-onboarding`, `remediation-policy`, `sandbox-execution`, `fix-verification`, `github-pr-delivery`) have authored `SKILL.md` files yet. They are documented as planned contracts in [IMPLEMENTATION_GUIDE.md](IMPLEMENTATION_GUIDE.md).
-3. **Baseline `.docx` Unmodified:** Per non-destructive handling, the source `.docx` in `Downloads` was preserved intact and its complete content was expanded into version-controllable Markdown inside this repository.
+*(Historical Phase 0 note preserved for audit trail: on 2026-12-17 prior to M1, no application code or `.agents/skills/` existed yet. Both have since been implemented—see Section 7 below and [POST_M5_ALIGNMENT_AUDIT.md](POST_M5_ALIGNMENT_AUDIT.md) for the independently verified post-M5 state.)*
 
 ---
 
@@ -62,3 +60,20 @@ Full evaluation, trade-offs, and practical defaults are tracked in [OPEN_DECISIO
 - Validated all relative Markdown links and heading anchors across all files (0 broken links).
 - Validated all 10 Mermaid diagrams (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`) for clean syntax and absence of HTML tags.
 - Audited all documents against confirmed discovery decisions (no auto-merge, least-privilege GitHub App, isolated sandbox execution, deterministic verification).
+
+---
+
+## 7. Phase 2 Engineering Implementation Status (Updated M5)
+
+| Milestone | Scope | Honest Status |
+| --- | --- | --- |
+| M1 — Foundation | FastAPI app, SQLAlchemy/Alembic schema (`0001_initial_schema`), RBAC, logging, kill switch | Implemented and tested |
+| M2 — GitHub Integration | App JWT, mandatory single-use installation `state`, single-repo scoped tokens, webhook ARQ dispatch | Implemented and tested (live `.pem` App OAuth credentials pending deployment config) |
+| M3 — Repository Understanding | Read-only Java/Spring Boot/Maven/Gradle reconnaissance & `RepoProfile` | Implemented and tested |
+| M4 — Sandbox Execution | Ephemeral hardened `--network=none` Docker sandbox + offline Maven cache + internal egress proxy | Implemented and tested (live egress proxy container composition defined; proxy unit/security rules tested) |
+| M5 — Issue Detection & Prioritization | SpotBugs/PMD/Checkstyle/JaCoCo + structural checks, SHA-256 fingerprint/dedupe, `LLMGateway` (Gemini/Mock), priority scorer, scan APIs & ARQ worker | Implemented and verified (`69/69` pytest, `ruff`, `mypy` on 66 files, live Postgres & live offline Docker scan; live Gemini SDK mocked in tests; `FindingOccurrence` crash-retry dedupe deferred to M6) |
+| M6 — Governance, Omega Runtime & Crash Recovery | Approve `ADR-009`–`016`, `LICENSE`, Node `>= 22.18`, SonarQube Cloud on `main`, `apps/omega_runtime` + `omega-client`, PostgreSQL checkpoints & pull-the-plug recovery (`AT-14`, `AT-17`) | Planned (see [POST_M5_ALIGNMENT_AUDIT.md](POST_M5_ALIGNMENT_AUDIT.md)) |
+| M7 — Supervised Tirion Remediation & Verification | Isolated Tirion coding container (`OD-14`), `packages/remediation` (`PolicyEvaluator`, `RemediationPlan`), `packages/verification` (`DIFF_POLICY`..`BUILD` + `SONAR_QUALITY_GATE`) | Planned |
+| M8 — GitHub PR Delivery & Missing APIs | `PRPublisher` (`caretaker/*`), `pull_request` webhook sync, `findings/{id}`, `remediations`, `agent-runs/{id}/cancel` & `/approve`, HTTP `Idempotency-Key` | Planned |
+| M9 — Minimal Web Dashboard | React/Vite UI (`apps/web`, currently `package.json` only) | Planned |
+| M10 — Night Shift Soak & E2E Demo | `>= 6h` unattended Night Shift run (`runs/night-shift.log`), Morning Report, `evals/` calibration, pull-the-plug & `<= 3m` demo | Planned |

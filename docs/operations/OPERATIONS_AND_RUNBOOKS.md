@@ -1,6 +1,6 @@
 # Deployment, Observability, Cost Controls & Operational Runbooks
 
-**Status:** Baseline Operations Specification (`Confirmed` deployment shape & observability principles; numeric limits labeled `Proposed Default`)
+**Status:** Post-M5 Reconciled Operations Specification (`Confirmed` isolation & observability principles; `PROPOSED` Omega, Tirion & SonarQube runtime ops)
 
 ---
 
@@ -14,15 +14,21 @@ flowchart TB
     CDN --> API["API Deployment (Modular Monolith)"]
     API --> PG[("PostgreSQL (Managed + PITR)")]
     API --> Redis[("Redis Queue / Cache")]
-    Worker["Worker Deployment (Orchestrator)"] --> PG
+    Worker["ARQ Worker (Dispatch & Reaper)"] --> PG
     Worker --> Redis
+    API & Worker -->|"omega-client (Bearer)"| Omega["Omega Runtime (Node >=22.18)"]
+    Omega --> PG
+    Omega --> Sonar["SonarQube Cloud & MCP"]
+    Omega -->|"SubagentSupervisor"| TirionSBX["Tirion Container (LLM-Only Proxy)"]
     Worker --> Obj[("Private Object Storage (TTL)")]
     Worker --> Secrets["Secrets Manager / KMS"]
-    Worker -->|"Isolated Provisioning API"| SBXPool["Sandbox Execution Plane (Isolated VMs/Containers)"]
+    Worker -->|"Isolated Provisioning API"| SBXPool["DockerSandboxAdapter (--network=none)"]
 ```
 
 ### Deployment Rules (`Confirmed`)
-- Separate **Sandbox Execution Plane** from **Control Plane (API + Worker)** at host and network levels.
+- Separate **Sandbox Execution Plane** (`DockerSandboxAdapter` `--network=none` and isolated Tirion code-gen container) from **Control Plane (API + ARQ + Omega Runtime)** at host and network levels.
+- Ensure **Node.js `>= 22.18.0`** is installed for Omega (`omega serve`) and disable Tirion telemetry/trace uploads (`[telemetry] enabled = false`, `[traces] uploads_enabled = false`) in runtime containers.
+- Maintain timestamped Night Shift logs in `runs/night-shift.log` (gitignored or sanitized of secrets) for `>= 6h` unattended soak verification and Morning Report generation.
 - Keep deployment simple for MVP (single-region managed PaaS/containers; no Kubernetes/Kafka overhead unless scale requires it).
 
 ### Environments Matrix
@@ -97,6 +103,12 @@ Exact numeric budgets must be calibrated against the seeded Java demo repository
 1. **Contain:** Activate workspace or global **Kill Switch** (`POST /api/v1/workspaces/{id}/kill-switch` or `GLOBAL_KILL_SWITCH=true`).
 2. **Audit:** Query `usage_records` and `agent_runs` by `workspace_id` and `prompt_version` to isolate looping triggers or noisy webhook storms.
 3. **Resume:** Lower workspace quotas or switch affected repo to `ANALYZE_ONLY` before lifting kill switch.
+
+### Runbook E: Pull-the-Plug / Omega Runtime Restart Recovery (`PROPOSED` M6)
+1. **Interrupt:** Process stops mid-workflow (`SIGKILL` / host restart).
+2. **Startup Cleanup:** ARQ/startup hook runs `reap_orphaned_sandboxes_job` to remove any stale `caretaker.managed=true` containers left by the dead process.
+3. **Resume:** Control-Plane reconciler polls `omega-client` (`runs.get(omega_run_id)`), waits out Omega's ~30s runtime lease expiry (`409 ConflictError` backoff until `status == "interrupted"` in `omega_studio.studio_runs`), and calls `runs.continue_run(omega_run_id)` so completed supersteps are skipped cleanly.
+4. **Verify Idempotency:** Confirm completed analysis/findings/PR supersteps did not repeat and `runs/night-shift.log` + `audit_events` reflect continuous correlation IDs.
 
 ### Runbook D: Suspected Secret Exposure or GitHub Token Compromise
 1. **Contain:** Activate Kill Switch; suspend affected `github_installation`; rotate GitHub App Private Key / Webhook Secret / LLM API Keys in Secrets Manager immediately.

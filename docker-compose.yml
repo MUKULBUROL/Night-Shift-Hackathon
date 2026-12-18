@@ -20,12 +20,59 @@ services:
     image: redis:7-alpine
     container_name: caretaker-redis
     ports:
-      - "6379:6379"
+      - "6380:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  egress-proxy:
+    build:
+      context: ./infrastructure/docker/egress-proxy
+    container_name: caretaker-egress-proxy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CARETAKER_EGRESS_BIND: "0.0.0.0"
+      CARETAKER_EGRESS_ALLOW_HOSTS: "github.com,codeload.github.com,objects.githubusercontent.com"
+    networks:
+      - caretaker_egress
+      - caretaker_checkout_internal
+
+  omega-runtime:
+    build:
+      context: ./apps/omega_runtime
+    container_name: caretaker-omega-runtime
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "4180:4180"
+    environment:
+      OMEGA_HOST: "0.0.0.0"
+      OMEGA_PORT: "4180"
+      OMEGA_RUN_STORE_URL: "postgresql://caretaker:caretaker_dev@postgres:5432/caretaker?sslmode=disable"
+      OMEGA_BEARER_TOKEN: "${OMEGA_BEARER_TOKEN:-}"
+      CARETAKER_API_URL: "http://host.docker.internal:8000"
+      CARETAKER_INTERNAL_TOKEN: "${CARETAKER_INTERNAL_TOKEN:-}"
+      OMEGA_FI_TRACING: "off"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - default
+      - caretaker_egress
+
+networks:
+  caretaker_egress:
+    driver: bridge
+  caretaker_checkout_internal:
+    name: caretaker_checkout_internal
+    driver: bridge
+    internal: true
 
 volumes:
   caretaker_pgdata:

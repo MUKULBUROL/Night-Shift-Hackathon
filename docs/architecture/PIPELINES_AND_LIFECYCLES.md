@@ -1,6 +1,6 @@
 # Pipelines and Lifecycles: Analysis & Remediation
 
-**Status:** Baseline Architecture Specification
+**Status:** Post-M5 Reconciled Specification (M5 Analysis Pipeline implemented in Python; Target `M6`–`M8` sequences integrate Omega durable checkpoints, Tirion worker, and SonarQube Quality Gate)
 
 ---
 
@@ -11,27 +11,27 @@ The Repository Analysis Pipeline runs inside an ephemeral sandbox against an exa
 ```mermaid
 sequenceDiagram
     participant API as Control Plane API
-    participant W as Orchestrator Worker
+    participant W as ARQ / Omega Workflow
     participant GH as GitHub API
-    participant SBX as Isolated Sandbox
+    participant SBX as DockerSandboxAdapter
     participant AE as Analysis Engine
-    participant LLM as LLM Gateway
+    participant SQ as SonarQube MCP/API
+    participant LLM as LLMGateway
     participant DB as PostgreSQL
 
-    API->>W: Enqueue repository.scan.requested
-    W->>DB: Transition scan_run -> PREPARING
-    W->>SBX: Provision sandbox (CPU/RAM/disk/no-egress-secrets)
+    API->>W: Enqueue & start Omega scan workflow (idempotency_key)
+    W->>DB: Persist QUEUED & after_superstep checkpoint
+    W->>SBX: Provision --network=none sandbox
     W->>GH: Mint short-lived read-only installation token
-    W->>SBX: Checkout pinned commit_sha (shallow clone)
-    W->>DB: Transition -> ANALYZING
+    W->>SBX: Checkout pinned commit_sha via egress-proxy
     SBX->>AE: Detect language/build (pom.xml / build.gradle)
-    AE->>SBX: Run deterministic tools (AST/SpotBugs/PMD/Checkstyle/Test discovery)
+    AE->>SBX: Run SpotBugs/PMD/Checkstyle/JaCoCo & structural checks
     SBX-->>AE: Raw tool outputs + redacted file inventory
-    AE->>LLM: Bounded contextual diagnosis (untrusted repo snippets + schema)
-    LLM-->>AE: Structured candidate findings (JSON validated)
-    AE->>DB: Normalize, deduplicate & score findings
-    W->>DB: Compute baseline metrics & mark scan_run COMPLETED
-    W->>SBX: Destroy sandbox & revoke token
+    AE->>LLM: Bounded contextual enrichment (consent + budget checked)
+    LLM-->>AE: Structured enrichment (JSON validated)
+    W->>SQ: Fetch open SonarQube issues (if connected)
+    W->>DB: Idempotent upsert Finding & FindingOccurrence + checkpoint
+    W->>SBX: Destroy sandbox unconditionally
 ```
 
 ### Stage-by-Stage Contracts
@@ -53,38 +53,44 @@ Once a finding is selected (automatically by policy or manually by an authorized
 
 ```mermaid
 sequenceDiagram
-    participant W as Orchestrator Worker
-    participant PE as Policy Engine
-    participant LLM as LLM Gateway
-    participant SBX as Isolated Sandbox
-    participant VE as Verification Engine
+    participant OM as Omega Workflow (Planner/Solver/Verifier)
+    participant PE as PolicyEvaluator
+    participant TSBX as Tirion Code-Gen Container
+    participant VSBX as Offline Verification Sandbox
+    participant VE as VerificationRunner
+    participant SQ as SonarQube Quality Gate
     participant GH as GitHub API
     participant DB as PostgreSQL
 
-    W->>PE: Check finding eligibility & autonomy_policy
+    OM->>PE: Check finding eligibility & autonomy_policy
     alt Not Eligible / High Risk
-        PE-->>W: Block (NEEDS_REVIEW)
-        W->>DB: Persist NEEDS_REVIEW + audit_event
+        PE-->>OM: Block (NEEDS_REVIEW) + Omega HITL interrupt
+        OM->>DB: Persist NEEDS_REVIEW + checkpoint + audit_event
     else Eligible
-        W->>LLM: Generate structured RemediationPlan
-        LLM-->>W: Plan JSON (allowed_paths, checks, bounds)
-        W->>PE: Validate Plan against policy & exclusions
-        W->>SBX: Provision fresh sandbox at source_commit_sha
-        W->>LLM: Generate constrained diff for allowed_paths
-        W->>SBX: Apply patch in worktree
-        W->>VE: Run DIFF_POLICY -> SECRET_SCAN -> STATIC -> TESTS -> BUILD
+        OM->>PE: Generate & validate RemediationPlan (allowed_paths, bounds)
+        OM->>DB: Save workflow.checkpointed (after_superstep)
+        OM->>TSBX: Supervise Tirion (--prompt, allowed_paths only, no GH/DB secrets)
+        TSBX-->>OM: Unified diff + result-json usage
+        OM->>DB: Save checkpoint + UsageRecord
+        OM->>VSBX: Checkout source_sha & apply DIFF_POLICY-validated diff
+        OM->>VE: Run DIFF_POLICY -> SECRET_SCAN -> STATIC -> TESTS -> BUILD
         alt Verification FAILS & retries < max
-            W->>LLM: Provide redacted failure output (RECOVERING)
-            W->>SBX: Apply repair diff (same allowed_paths)
-            W->>VE: Re-run full verification pipeline
-        else Verification PASSES
-            W->>GH: Mint short-lived write token (contents:write, pull_requests:write)
-            W->>GH: Push branch caretaker/{id}-{slug} & open PR with evidence
-            W->>DB: Persist pull_request, COMPLETED, audit_event
+            OM->>TSBX: Bounded RECOVERING repair (redacted logs, same allowed_paths)
+            OM->>VE: Re-run offline verification pipeline
+        else Offline Verification PASSES
+            OM->>GH: Push caretaker/{id}-{slug} (short-lived write token)
+            OM->>SQ: Poll SONAR_QUALITY_GATE on PR/branch
+            alt SonarQube Quality Gate PASSED
+                OM->>GH: Open / mark PR ready with evidence + SonarQube status
+                OM->>DB: Persist pull_requests, COMPLETED, checkpoint, audit_event
+            else SonarQube Quality Gate FAILED
+                OM->>DB: Block promotion -> NEEDS_REVIEW / FAILED (never weaken gate)
+            end
         else Verification FAILS & retries exhausted
-            W->>DB: Persist FAILED + redacted logs
+            OM->>DB: Persist FAILED + redacted logs
         end
-        W->>SBX: Unconditional sandbox.cleanup
+        OM->>TSBX: Destroy Tirion container unconditionally
+        OM->>VSBX: Destroy Verification container unconditionally
     end
 ```
 

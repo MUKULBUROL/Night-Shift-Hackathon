@@ -17,12 +17,13 @@ description: Read-only repository reconnaissance for Codebase Caretaker. Use whe
 3. **Detect Language & Build Tooling:**
    - Java/Spring Boot: inspect `pom.xml` or `build.gradle(.kts)`, Java version, Spring Boot parent/BOM, test dependencies (`junit-jupiter`, `mockito`, `testcontainers`), and quality/coverage plugins (`jacoco`, `spotbugs`, `pmd`, `checkstyle`).
 4. **Identify Architecture & Entry Points:** Locate controllers (`@RestController`), services (`@Service`), persistence (`@Repository`/migrations), and configuration entry points.
-5. **Map Existing CI & Verification Commands:** Inspect `.github/workflows/` (read-only) to identify existing compile, lint, and test commands.
+5. **Map Existing CI, Quality Gate & Agent Configs:** Inspect `.github/workflows/`, `sonar-project.properties` (SonarQube Cloud project/exclusions), and any Omega specs (`omega.agent.json`, `apps/omega_runtime/`) read-only without executing untrusted scripts outside a sandbox.
 
 ## Expected Output (`RepoProfile`)
 Produce a structured, source-backed summary containing:
 - `commit_sha` and `default_branch`
 - Detected language, build system (`maven` / `gradle`), and JDK target
+- Detected CI workflows, SonarQube config (`sonar-project.properties`), and Omega workflow presence (if applicable)
 - Exact candidate verification commands (without executing untrusted scripts outside a sandbox)
 - Module/package map and detected test framework/coverage support
 - Recommended default `exclusion_rules` (e.g., migrations, generated sources)

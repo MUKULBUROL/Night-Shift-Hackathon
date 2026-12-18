@@ -1,6 +1,7 @@
 # Python
 __pycache__/
 *.py[cod]
+*.egg-info/
 .venv/
 venv/
 .pytest_cache/
@@ -11,10 +12,13 @@ venv/
 node_modules/
 apps/web/dist/
 apps/web/.vite/
+apps/omega_runtime/.omega/
+apps/omega_runtime/serve.token
 
 # Secrets & Local Config (NEVER commit real secrets)
 .env
 .env.local
+secrets/
 *.pem
 *.key
 

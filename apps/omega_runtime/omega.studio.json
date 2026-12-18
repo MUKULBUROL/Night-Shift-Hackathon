@@ -1,0 +1,19 @@
+{
+  "name": "codebase-caretaker-omega",
+  "entries": [
+    {
+      "id": "caretaker-scan-workflow",
+      "kind": "workflow",
+      "module": "./workflows/scan_workflow.mjs",
+      "export": "scanWorkflow",
+      "label": "Codebase Caretaker Scan & Triage Workflow"
+    },
+    {
+      "id": "caretaker-remediation-workflow",
+      "kind": "workflow",
+      "module": "./workflows/remediation_workflow.mjs",
+      "export": "remediationWorkflow",
+      "label": "Codebase Caretaker Supervised Remediation Workflow"
+    }
+  ]
+}

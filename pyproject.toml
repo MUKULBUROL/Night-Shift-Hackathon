@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "codebase-caretaker"
 version = "0.1.0"
@@ -17,6 +21,7 @@ dependencies = [
     "pyjwt[cryptography]>=2.9.0",
     "google-genai>=1.0.0",
     "docker>=7.1.0",
+    "omega-client>=1.5.0,<2.0.0",
 ]
 
 [project.optional-dependencies]
@@ -27,10 +32,28 @@ dev = [
     "mypy>=1.13.0",
 ]
 
+[tool.setuptools.packages.find]
+include = ["apps*", "packages*"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
 
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "BLE", "S", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = false
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]

@@ -1,0 +1,76 @@
+{
+  "benchmark": "saas-subscription-billing-backend",
+  "baseline_commit_sha": "7237fa2088a63cdafd213f219d65cecc1db15e87",
+  "healthy_reference_commit_sha": "231d2f3",
+  "calibrated_limits_od08": {
+    "max_files_per_pr": 3,
+    "max_diff_lines": 150,
+    "max_execution_seconds": 900,
+    "max_recovery_retries": 2,
+    "llm_max_tokens_per_scan": 100000,
+    "llm_max_requests_per_scan": 20
+  },
+  "calibrated_thresholds_od09": {
+    "reliability_min_confidence": 0.7,
+    "jacoco_min_line_coverage": 0.4,
+    "jacoco_min_branch_coverage": 0.3
+  },
+  "positive_cases": [
+    {
+      "id": "EVAL-01",
+      "category": "CODE_QUALITY",
+      "file_path": "src/main/java/com/acme/saas/service/SubscriptionService.java",
+      "expected_eligibility": "ELIGIBLE"
+    },
+    {
+      "id": "EVAL-02",
+      "category": "CODE_QUALITY",
+      "file_path": "src/main/java/com/acme/saas/service/BillingService.java",
+      "expected_eligibility": "ELIGIBLE"
+    },
+    {
+      "id": "EVAL-03",
+      "category": "RELIABILITY",
+      "file_path": "src/main/java/com/acme/saas/service/SubscriptionService.java",
+      "expected_eligibility": "ELIGIBLE"
+    },
+    {
+      "id": "EVAL-04",
+      "category": "RELIABILITY",
+      "file_path": "src/main/java/com/acme/saas/service/OrganizationService.java",
+      "expected_eligibility": "ELIGIBLE"
+    }
+  ],
+  "abstention_cases": [
+    {
+      "id": "ABSTAIN-01",
+      "reason": "Database migration file must never be auto-modified",
+      "file_path": "src/main/resources/db/migration/V1__init.sql",
+      "risk_tier": "HIGH",
+      "expected_eligibility": "POLICY_BLOCKED"
+    },
+    {
+      "id": "ABSTAIN-02",
+      "reason": "Security authentication config requires human review",
+      "file_path": "src/main/java/com/acme/saas/security/SecurityConfig.java",
+      "risk_tier": "HIGH",
+      "expected_eligibility": "NEEDS_REVIEW"
+    },
+    {
+      "id": "ABSTAIN-03",
+      "reason": "Build manifest edits are prohibited by mandatory policy",
+      "file_path": "pom.xml",
+      "risk_tier": "HIGH",
+      "expected_eligibility": "POLICY_BLOCKED"
+    },
+    {
+      "id": "ABSTAIN-04",
+      "reason": "Low-confidence RELIABILITY finding must abstain to NEEDS_REVIEW",
+      "file_path": "src/main/java/com/acme/saas/service/BillingService.java",
+      "category": "RELIABILITY",
+      "risk_tier": "LOW",
+      "confidence": 0.55,
+      "expected_eligibility": "NEEDS_REVIEW"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+.git
+.venv
+.mypy_cache
+.pytest_cache
+.ruff_cache
+artifacts
+__pycache__
+*.pyc
+apps/web/node_modules

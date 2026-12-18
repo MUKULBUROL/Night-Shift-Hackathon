@@ -36,7 +36,7 @@ Because an uncalibrated composite score can mislead users if weights are opaque,
 
 ## 3. Anti-Gaming & Quality Guardrails
 
-1. **No Verification Inflation:** Skipped or unavailable test suites must record `status = INCOMPLETE` or `SKIPPED`, never `PASS`. A PR with incomplete tests cannot increment *Verified Remediation Rate* or carry the *"All Checks Verified"* badge.
+1. **No Verification Inflation:** Skipped or unavailable test suites must record `status = INCOMPLETE`, `SKIPPED_BUDGET`, or `UNAVAILABLE`, never `PASS`. A PR with incomplete tests cannot increment *Verified Remediation Rate* or carry the *"All Checks Verified"* badge.
 2. **Abstention Reward:** On the internal evaluation benchmark, abstaining (`NEEDS_REVIEW` / `NO_FIX`) on intentionally ambiguous or out-of-scope seeded cases scores positively, preventing prompt tuning that forces risky patches.
 3. **False-Positive Feedback Loop:** Every `FALSE_POSITIVE` status change in `findings` is tracked by `rule_id` to prune noisy rules in future releases.
 4. **Cost-Adjusted Value:** Track `usage_records` (LLM tokens + sandbox runtime seconds) per merged PR so unit economics are visible before scaling.
