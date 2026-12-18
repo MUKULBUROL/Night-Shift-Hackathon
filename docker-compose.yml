@@ -4,7 +4,7 @@ services:
     container_name: caretaker-postgres
     environment:
       POSTGRES_USER: caretaker
-      POSTGRES_PASSWORD: caretaker_dev
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
       POSTGRES_DB: caretaker
     ports:
       - "5432:5432"
@@ -55,7 +55,7 @@ services:
     environment:
       OMEGA_HOST: "0.0.0.0"
       OMEGA_PORT: "4180"
-      OMEGA_RUN_STORE_URL: "postgresql://caretaker:caretaker_dev@postgres:5432/caretaker?sslmode=disable"
+      OMEGA_RUN_STORE_URL: "postgresql://caretaker:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/caretaker?sslmode=disable"
       OMEGA_BEARER_TOKEN: "${OMEGA_BEARER_TOKEN:-}"
       CARETAKER_API_URL: "http://host.docker.internal:8000"
       CARETAKER_INTERNAL_TOKEN: "${CARETAKER_INTERNAL_TOKEN:-}"

@@ -37,10 +37,22 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
+function sanitizeApiPath(rawPath: string): string {
+  if (!rawPath.startsWith("/") || rawPath.startsWith("//") || rawPath.includes("://")) {
+    throw new ApiClientError("Invalid API path.", "VALIDATION_ERROR", 400);
+  }
+  const pathname = rawPath.split("?", 1)[0];
+  if (pathname.split("/").some((seg) => seg === "..")) {
+    throw new ApiClientError("Path traversal is not allowed in API path.", "VALIDATION_ERROR", 400);
+  }
+  return rawPath;
+}
+
 async function apiRequest<T>(
   path: string,
   options: RequestInit & { idempotencyKey?: string } = {}
 ): Promise<T> {
+  const safePath = sanitizeApiPath(path);
   const headers = new Headers(options.headers);
   headers.set("Content-Type", "application/json");
   const token = getStoredToken();
@@ -51,7 +63,12 @@ async function apiRequest<T>(
     headers.set("Idempotency-Key", options.idempotencyKey);
   }
 
-  const res = await fetch(`/api/v1${path}`, {
+  const targetUrl = new URL(`/api/v1${safePath}`, window.location.origin);
+  if (targetUrl.origin !== window.location.origin || !targetUrl.pathname.startsWith("/api/v1/")) {
+    throw new ApiClientError("Disallowed API request target.", "VALIDATION_ERROR", 400);
+  }
+
+  const res = await fetch(targetUrl.toString(), {
     ...options,
     headers,
     credentials: "include",

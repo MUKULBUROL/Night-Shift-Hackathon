@@ -102,6 +102,7 @@ test("serve.mjs fails closed on invalid OMEGA_BEARER_TOKEN and never prints toke
       env: {
         ...process.env,
         APP_ENV: "local",
+        OMEGA_RUN_STORE_URL: "postgresql://localhost:5432/caretaker?sslmode=disable",
         OMEGA_TOKEN_FILE: tokenPath,
         OMEGA_BEARER_TOKEN: badToken,
         CARETAKER_INTERNAL_TOKEN: "valid-test-internal-bridge-token-at-least-32ch",

@@ -8,9 +8,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectDir = resolve(__dirname, "..");
 const port = process.env.OMEGA_PORT || "4180";
 const host = process.env.OMEGA_HOST || "127.0.0.1";
-const runStoreUrl =
-  process.env.OMEGA_RUN_STORE_URL ||
-  "postgresql://caretaker:caretaker_dev@127.0.0.1:5432/caretaker?sslmode=disable";
+const runStoreUrl = (process.env.OMEGA_RUN_STORE_URL || "").trim();
+if (!runStoreUrl) {
+  throw new Error("OMEGA_RUN_STORE_URL environment variable is required.");
+}
 const tokenFile = resolve(projectDir, process.env.OMEGA_TOKEN_FILE || "serve.token");
 
 const existingFileToken = existsSync(tokenFile) ? readFileSync(tokenFile, "utf8") : null;

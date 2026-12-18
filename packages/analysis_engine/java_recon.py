@@ -47,7 +47,7 @@ _SPRING_DATA_REPO_RE = re.compile(
 )
 _POM_PROP_REF_RE = re.compile(r"\$\{([^}]+)\}")
 _SAFE_BUILD_CMD_RE = re.compile(
-    r"^(?:mvn|\./mvnw|gradle|\./gradlew)\s+[A-Za-z0-9_.:=,/+\-\s]+$"
+    r"^(?:mvn|\./mvnw|gradle|\./gradlew)(?: [A-Za-z0-9_.:=,/+\-]+)+$"
 )
 _SHELL_META_RE = re.compile(r"[;&|`$><\r\n]")
 _CI_JAVA_VERSION_RE = re.compile(r"java-version\s*:\s*['\"]?(\d+(?:\.\d+)?)['\"]?")

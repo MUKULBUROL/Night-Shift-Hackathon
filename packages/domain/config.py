@@ -37,9 +37,9 @@ class Settings(BaseSettings):
     web_origin: str = "http://localhost:5173"
     log_level: str = "INFO"
 
-    # PostgreSQL & Redis
-    database_url: str = "postgresql+psycopg://caretaker:caretaker_dev@localhost:5432/caretaker"
-    redis_url: str = "redis://localhost:6379/0"
+    # PostgreSQL & Redis (override via DATABASE_URL / REDIS_URL in .env)
+    database_url: str = "postgresql+psycopg://localhost:5432/caretaker"
+    redis_url: str = "redis://localhost:6380/0"
 
     # Session signing
     session_signing_key: SecretStr = SecretStr("replace-with-local-dev-secret-min-32-chars")

@@ -240,9 +240,21 @@ export function FindingsPage({ selectedRepo }: FindingsPageProps) {
           role="dialog"
           aria-modal="true"
           aria-label="Finding Details"
-          onClick={() => setActiveDetail(null)}
         >
-          <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            aria-label="Close finding details drawer"
+            onClick={() => setActiveDetail(null)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "transparent",
+              border: "none",
+              cursor: "default",
+              padding: 0,
+            }}
+          />
+          <div className="drawer-panel" style={{ position: "relative", zIndex: 1 }}>
             <div className="page-header">
               <div>
                 <h2 style={{ margin: 0 }}>{activeDetail.title}</h2>

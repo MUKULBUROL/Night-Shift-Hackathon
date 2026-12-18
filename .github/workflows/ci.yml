@@ -33,23 +33,25 @@ jobs:
       - name: Install and test Omega runtime
         working-directory: apps/omega_runtime
         run: |
-          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npm ci --ignore-scripts
           npm test
       - name: Install and build Web UI
         working-directory: apps/web
         run: |
-          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npm ci --ignore-scripts
           npm run build
 
   sonarqube-cloud:
     runs-on: ubuntu-latest
     needs: [backend-checks, omega-and-web-checks]
     if: ${{ secrets.SONAR_TOKEN != '' }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: SonarSource/sonarqube-scan-action@v4
+      - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:

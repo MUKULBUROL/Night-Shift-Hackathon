@@ -15,7 +15,7 @@ RUN apk add --no-cache \
 
 # Install Tirion CLI binary into /usr/local/bin/tirion via official SonarSource release installer
 RUN set -eux; \
-    curl -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh -o /tmp/tirion-install.sh; \
+    curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh -o /tmp/tirion-install.sh; \
     if [ "$TIRION_VERSION" = "latest" ]; then \
         TIRION_INSTALL_DIR=/usr/local/bin TIRION_INSTALL_NO_SHELL_UPDATE=1 \
             sh /tmp/tirion-install.sh --no-app --no-shell-update; \

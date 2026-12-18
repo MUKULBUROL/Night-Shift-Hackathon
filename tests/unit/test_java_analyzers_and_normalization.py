@@ -236,7 +236,9 @@ def test_fingerprinting_and_cross_analyzer_deduplication() -> None:
     # Different rules at same location -> distinct fingerprints
     assert compute_finding_fingerprint(f_pmd) != compute_finding_fingerprint(f_distinct_rule)
     # Missing location -> deterministic
-    assert compute_finding_fingerprint(f_missing_loc) == compute_finding_fingerprint(f_missing_loc)
+    assert compute_finding_fingerprint(f_missing_loc) == compute_finding_fingerprint(
+        normalize_finding(f_missing_loc)
+    )
 
     deduped = deduplicate_findings([f_pmd, f_cs, f_diff_line, f_distinct_rule])
     assert len(deduped) == 3

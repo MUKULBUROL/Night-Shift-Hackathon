@@ -2,10 +2,10 @@ import { validateInternalBridgeToken } from "./auth_config.mjs";
 import { appendNightShiftLog } from "./night_shift_logger.mjs";
 
 export function getBridgeConfig() {
-  const apiUrl = (process.env.CARETAKER_API_URL || "http://127.0.0.1:8000").replace(
-    /\/+$/,
-    ""
-  );
+  let apiUrl = process.env.CARETAKER_API_URL || "http://127.0.0.1:8000";
+  while (apiUrl.endsWith("/")) {
+    apiUrl = apiUrl.slice(0, -1);
+  }
   const internalToken = validateInternalBridgeToken(process.env.CARETAKER_INTERNAL_TOKEN);
   return { apiUrl, internalToken };
 }
